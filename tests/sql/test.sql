@@ -952,6 +952,74 @@ select pg_temp.ok(
 
 
 -- ============================================================
+--  9.8-1 네이버 장소 검색 허가
+--
+--  ★ 왜 통을 따로 두는가
+--    네이버 지역 검색은 Client Secret 이 필요해 Edge Function 을
+--    거칩니다. 그 함수도 주소만 알면 누구나 부를 수 있으므로 같은
+--    장치가 필요합니다. 그런데 링크 풀기와 **같은 통**을 쓰면
+--    서로를 막습니다 — 검색은 사람이 글자를 고쳐가며 계속 누르는
+--    동작이라 20번은 저녁 한 번 정하다가 다 씁니다.
+--    여기서 확인하는 것: 통이 진짜로 갈려 있는지.
+-- ============================================================
+\echo '── 9.8-1 네이버 장소 검색 허가'
+reset role;
+set role anon;
+select set_config('request.jwt.claims', '{"role":"anon"}', false);
+
+insert into t select 'sa1', (public.search_allow(
+  (select v::jsonb ->> 'token' from t where k = 'tok1b')))::text;
+insert into t select 'sa2', (public.search_allow('가짜토큰입니다가짜토큰입니다가짜'))::text;
+
+reset role;
+select pg_temp.ok((select v::jsonb ->> 'ok' from t where k = 'sa1') = 'true',
+  '진짜 방 토큰이면 검색 허용');
+select pg_temp.ok((select v::jsonb ->> 'ok' from t where k = 'sa2') = 'false',
+  '가짜 토큰이면 검색 거부');
+select pg_temp.ok((select v::jsonb ->> 'code' from t where k = 'sa2') = 'expired',
+  '거부 이유를 알려줌');
+
+-- ★ 통이 갈려 있는지 — 이게 이 묶음의 핵심입니다.
+--   위에서 resolve 를 25번 불러 이미 막아뒀습니다. 같은 통이면
+--   검색도 막혀 있어야 하는데, 갈려 있으므로 멀쩡해야 합니다.
+select pg_temp.ok(
+  (select v::jsonb ->> 'ok' from t where k = 'sa1') = 'true',
+  '★ 링크 풀기를 25번 써서 막아둔 뒤에도 검색은 멀쩡하다 (통이 갈림)');
+-- ★ 1 입니다, 2 가 아닙니다.
+--   가짜 토큰은 방을 못 찾는 순간 돌아가므로 횟수가 안 쌓입니다.
+--   (처음에 2 로 적었다가 여기서 걸렸습니다 — 맞는 쪽은 1 입니다.
+--    아무 글자나 넣어 남의 방 횟수를 태울 수 없다는 뜻이기도 합니다)
+select pg_temp.ok(
+  (select count(*) from app.rate_events where bucket = 'search') = 1,
+  '진짜 토큰만 search 통에 쌓인다 (가짜는 세지 않음)');
+
+-- 검색도 한도가 있어야 합니다 (120번)
+set role anon;
+do $$
+declare
+  v_tok text := (select v::jsonb ->> 'token' from t where k = 'tok1b');
+  v_r jsonb; i int;
+begin
+  for i in 1..125 loop
+    v_r := public.search_allow(v_tok);
+  end loop;
+  if (v_r ->> 'ok') = 'false' and (v_r ->> 'code') = 'rate' then
+    raise notice '  OK    검색도 한 시간에 120번을 넘기면 잠깐 멈춤';
+  else
+    raise exception 'FAIL: 검색을 125번 불러도 안 막혔습니다 (%)', v_r;
+  end if;
+end $$;
+
+reset role;
+-- ★ 거꾸로도 확인합니다 — 검색을 한도까지 써도 링크 풀기 통은
+--   따로여야 합니다. (위에서 resolve 는 이미 막혀 있으므로,
+--   여기서는 "검색이 resolve 통에 쌓지 않았는지" 를 봅니다)
+select pg_temp.ok(
+  (select count(*) from app.rate_events where bucket = 'resolve') between 1 and 25,
+  '★ 검색을 125번 해도 링크 풀기 통에는 안 쌓인다');
+
+
+-- ============================================================
 --  9.9 사진
 --
 --  ★ 올릴 자리 이름(key)은 서버가 정합니다. 사용자가 정하게 하면

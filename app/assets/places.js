@@ -22,6 +22,33 @@
    ============================================================ */
 
 import { inKorea, inBbox } from "./geo.js";
+import { mapChoice } from "./config.js";
+import { mapNaverItems, capNote } from "./naverplaces.js";
+
+/* ============================================================
+   어느 지도의 검색을 쓸까
+
+   ★ 카카오는 지도 SDK 안에 검색이 들어 있어서 여기서 바로
+     부를 수 있었습니다(libraries=services). 네이버 지도 SDK 에는
+     상호명 검색이 없고, 지역 검색은 Client Secret 이 필요해서
+     브라우저에서 부를 수 없습니다. 그래서 작은 서버를 거칩니다.
+
+     그 "작은 서버를 부르는 함수" 를 여기서 들고 있습니다.
+     store.js 가 한 번 꽂아줍니다 — 이 파일이 Supabase 를
+     직접 알게 하면, 지도 검색과 저장소가 서로 묶여버립니다.
+   ============================================================ */
+let searchProxy = null;
+
+export function setSearchProxy(fn) {
+  searchProxy = typeof fn === "function" ? fn : null;
+}
+
+const useNaver = () => mapChoice() === "naver";
+
+/* 마지막 검색에서 "5곳까지만 보여준다" 안내가 필요했는지.
+   화면이 물어봅니다 — 결과가 꽉 찼을 때만 띄우려고요. */
+let lastNote = "";
+export function searchNote() { return lastNote; }
 
 /* 카카오 카테고리 그룹 코드 → 우리 kind
    kind 값은 route.js 의 DWELL 키와 같아야 합니다 */
@@ -81,7 +108,10 @@ function mapResult(r, fallbackKind) {
    ============================================================ */
 export function searchByKeyword(query, opts = {}) {
   const q = String(query || "").trim();
+  lastNote = "";
   if (!q) return Promise.resolve([]);
+
+  if (useNaver()) return naverKeyword(q, opts);
 
   const svc = places();
   if (!svc) return Promise.reject(new Error("지도 검색을 쓸 수 없어요. 카카오 키를 확인해주세요."));
@@ -111,6 +141,43 @@ export function searchByKeyword(query, opts = {}) {
 }
 
 
+/* ------------------------------------------------------------
+   네이버로 이름 검색
+
+   ★ 카카오와 다른 점 둘
+     ① 지역 범위를 넘길 수 없습니다. 네이버 지역 검색에는 bounds 가
+        없습니다. 그래서 "횟집" 으로 찾으면 부산 가게가 섞일 수
+        있습니다. 범위 안인지 밖인지는 받은 뒤에 우리가 표시합니다
+        (nearby). 카카오는 "지역 안에서 먼저 찾고 없으면 전국" 이
+        가능했는데, 여기서는 한 번에 전국입니다.
+     ② 한 번에 5곳까지입니다. 더 넘겨볼 수도 없습니다.
+        그래서 결과가 꽉 차면 "더 정확한 이름으로" 를 권합니다.
+   ------------------------------------------------------------ */
+async function naverKeyword(q, opts = {}) {
+  const { bbox = null, size = 5, kind = null } = opts;
+
+  if (!searchProxy) {
+    throw new Error("장소 검색을 쓸 수 없어요. 네이버 검색 함수를 올려주세요.");
+  }
+
+  const got = await searchProxy(q, { size });
+  if (!got || !Array.isArray(got.items)) {
+    /* 왜 안 됐는지는 store 가 알고 있습니다. 여기서 추측해 적으면
+       화면에 두 가지 다른 설명이 돌아다니게 됩니다. */
+    return [];
+  }
+
+  const hits = mapNaverItems(got, kind);
+  lastNote = capNote(hits, q);
+
+  /* 범위 밖이면 표시해 둡니다 — 고르는 사람이 알아야 합니다 */
+  return hits.map((h) => ({
+    ...h,
+    nearby: bbox ? inBbox(h.lat, h.lng, bbox) : true,
+  }));
+}
+
+
 /* ============================================================
    카테고리로 주변 채우기 — 큐레이션 파일이 없는 지역용
 
@@ -120,6 +187,18 @@ export function searchByKeyword(query, opts = {}) {
      사용자가 직접 고른 장소를 저장하는 것은 별개로 괜찮습니다.
    ============================================================ */
 export function searchByCategory(code, opts = {}) {
+  /* ★ 네이버에는 카테고리 검색이 없습니다.
+     지역 검색은 글자로만 찾고, 분류로 훑는 기능이 없습니다.
+     억지로 "강릉 관광명소" 처럼 글자를 만들어 넣을 수도 있지만
+     5곳밖에 안 나오고 품질이 들쭉날쭉해서, 지역 배경으로 깔기엔
+     없는 것보다 나쁩니다. 그래서 비웁니다.
+
+     대신 큐레이션 파일(app/assets/pois/<지역>.json)은 그대로
+     쓰입니다 — 강릉·제주·부산처럼 파일이 있는 지역은 배경
+     관광지가 똑같이 보입니다. 파일이 없는 지역만 비는데, 그건
+     지도에 핀이 좀 적은 것일 뿐 기능이 막히는 게 아닙니다. */
+  if (useNaver()) return Promise.resolve([]);
+
   const svc = places();
   if (!svc) return Promise.resolve([]);
 
@@ -174,6 +253,12 @@ export function looksLikeAddress(v) {
 
 export function searchByAddress(addr, opts = {}) {
   const { kind = null } = opts;
+
+  /* ★ 이건 네이버도 지도 SDK 로 됩니다 — 서버가 필요 없습니다.
+     naver.maps.Service.geocode 가 주소→좌표를 해줍니다.
+     (없는 건 상호명 검색뿐입니다) */
+  if (useNaver()) return naverAddress(addr, kind);
+
   return new Promise((resolve) => {
     const geo = geocoder();
     if (!geo) return resolve([]);
@@ -197,6 +282,67 @@ export function searchByAddress(addr, opts = {}) {
       resolve(out);
     });
   });
+}
+
+
+/* ------------------------------------------------------------
+   네이버로 주소 → 좌표
+
+   naver.maps.Service.geocode({query}, cb) 를 씁니다.
+   cb(status, response) 이고 response.v2.addresses 가 결과입니다.
+   각 줄에 x(경도) / y(위도) 가 문자열로 들어 있습니다.
+
+   ★ 지도 SDK 가 떠 있어야 합니다.
+     상호명 검색과 달리 이건 지도 쪽 기능이라, 열쇠가 없거나
+     SDK 가 안 떴으면 빈 배열입니다 — 던지지 않습니다. 부르는
+     쪽(room.js)이 "주소로도 못 찾았다" 로 이어가면 됩니다.
+   ------------------------------------------------------------ */
+function naverAddress(addr, kind) {
+  const q = String(addr || "").trim();
+  return new Promise((resolve) => {
+    const S = window.naver && window.naver.maps && window.naver.maps.Service;
+    if (!S || typeof S.geocode !== "function" || !q) return resolve([]);
+
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    /* 콜백이 안 오는 경우(열쇠 거부 등)에 영원히 매달리지 않게 */
+    setTimeout(() => finish([]), 8000);
+
+    try {
+      S.geocode({ query: q }, (status, res) => {
+        const rows = res && res.v2 && Array.isArray(res.v2.addresses)
+          ? res.v2.addresses : [];
+        if (status !== "OK" || !rows.length) return finish([]);
+
+        const out = [];
+        for (const r of rows) {
+          const lat = parseFloat(r.y), lng = parseFloat(r.x);
+          if (!inKorea(lat, lng)) continue;
+          out.push({
+            /* 건물 이름이 있으면 이름으로 씁니다 — 카카오판과 같은 규칙.
+               네이버는 addressElements 안에 BUILDING_NAME 으로 줍니다. */
+            name: buildingName(r),
+            lat, lng,
+            address: r.roadAddress || r.jibunAddress || q,
+            url: "", kind: kind || "spot", kakao_place_id: null,
+            source: "address",
+          });
+        }
+        finish(out);
+      });
+    } catch (_) {
+      finish([]);
+    }
+  });
+}
+
+function buildingName(row) {
+  const els = row && Array.isArray(row.addressElements) ? row.addressElements : [];
+  for (const e of els) {
+    const types = Array.isArray(e.types) ? e.types : [];
+    if (types.includes("BUILDING_NAME") && e.longName) return String(e.longName);
+  }
+  return "";
 }
 
 

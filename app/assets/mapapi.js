@@ -17,7 +17,9 @@
      코드를 읽는 사람이 거짓말을 읽게 됩니다.
    ============================================================ */
 
-import { mapChoice, KAKAO_JS_KEY, NAVER_KEY_ID } from "./config.js";
+import {
+  mapChoice, KAKAO_JS_KEY, NAVER_KEY_ID, NAVER_SEARCH_FN, hasBackend,
+} from "./config.js";
 
 import * as kakao from "./kakaomap.js";
 import * as naver from "./navermap.js";
@@ -102,6 +104,10 @@ export function createMap(elId, opts = {}) {
    ------------------------------------------------------------ */
 export function searchReady() {
   if (mapProvider() === "kakao") return kakao.kakaoReady();
-  // 네이버: ④단계(지역 검색 Edge Function) 를 올리면 여기가 열립니다
-  return false;
+
+  /* 네이버: 지역 검색 Edge Function 이 있어야 열립니다.
+     ★ 지도 SDK 가 떴는지는 보지 않습니다 — 상관이 없습니다.
+       검색은 지도가 아니라 작은 서버를 거칩니다. 그리고 그 서버는
+       Supabase 위에 있으니 hasBackend() 가 전제입니다. */
+  return !!NAVER_SEARCH_FN && hasBackend();
 }

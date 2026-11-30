@@ -19,7 +19,8 @@ import { regionByCode, THEMES } from "./regions.js";
 import { pickPoints, layoutCard, renderCard, canDraw, totalKm } from "./card.js";
 import { loadMapSdk, createMap, searchReady, mapName } from "./mapapi.js";
 import { searchByKeyword, searchByAddress, looksLikeAddress,
-         seedSpots, resolveLink, findHub } from "./places.js";
+         seedSpots, resolveLink, findHub,
+         setSearchProxy, searchNote } from "./places.js";
 import { createStore, peekRoom, resumeRoom, setRoomPassword, deleteRoom } from "./store.js";
 import { currentUser } from "./auth.js";
 import { settle } from "./settle.js";
@@ -1099,7 +1100,14 @@ function makeAdder({ slot, kind, mapKey, label }) {
       }
 
       const list = await searchByKeyword(v, { bbox: regionBbox(), size: 8, kind: pickedKind() });
-      if (list.length) return showHits(list, "맞는 곳을 골라주세요.");
+      if (list.length) {
+        /* ★ 네이버는 한 번에 5곳까지입니다. 결과가 꽉 찼으면
+             "이게 전부가 아니다" 를 알려줘야 합니다 — 안 그러면
+             목록에 없는 가게를 두고 "등록이 안 되네" 하게 됩니다.
+             카카오일 때는 빈 문자열이라 아무 일도 없습니다. */
+        const note = searchNote();
+        return showHits(list, note || "맞는 곳을 골라주세요.");
+      }
 
       /* 이름으로도 못 찾았으면 마지막으로 주소로 한 번 더 */
       const byAddr2 = await searchByAddress(v, { kind: pickedKind() });
@@ -1107,7 +1115,12 @@ function makeAdder({ slot, kind, mapKey, label }) {
         return showHits(byAddr2.map((h) => ({ ...h, name: h.name || v })),
                         "주소로 찾았어요. 맞으면 골라주세요.");
       }
-      return say("못 찾았어요. 주소를 붙여넣거나 지도에서 찍어주세요.", true);
+
+      /* ★ 왜 못 찾았는지 서버가 알고 있으면 그걸 보여줍니다.
+           함수를 안 올렸거나 비밀이 없으면 검색어를 아무리 바꿔도
+           안 되는데, "못 찾았어요" 만 보면 그걸 알 수가 없습니다. */
+      const why = store && store.searchNote;
+      return say(why || "못 찾았어요. 주소를 붙여넣거나 지도에서 찍어주세요.", true);
     } catch (e) {
       say(e.message || "찾지 못했어요", true);
     }
@@ -2123,6 +2136,12 @@ async function boot() {
   if (!slug) { window.__roomReady = true; return; }   // 안내만 띄우고 끝
 
   store = createStore(slug);
+
+  /* 네이버로 이름 검색을 하려면 작은 서버를 거쳐야 합니다
+     (Client Secret 을 브라우저에 둘 수 없어서요). places.js 가
+     Supabase 를 직접 알게 하지 않으려고, 부르는 함수만 꽂아줍니다.
+     카카오를 쓸 때는 쓰이지 않습니다 — 거기선 지도 SDK 가 검색까지 합니다. */
+  setSearchProxy((q, o) => store.naverSearch(q, o));
 
   // 게이트에 띄울 정보를 미리 불러둡니다. 아래 경로로 바로 들어가면
   // 쓰이지 않고 버려지므로, 기다리지 않고 먼저 띄워만 둡니다.

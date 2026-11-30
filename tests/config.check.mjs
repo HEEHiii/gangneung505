@@ -49,6 +49,7 @@ const PROVIDER = read("LOGIN_PROVIDER");
 const RESOLVE_FN = read("RESOLVE_FN");
 const MAP_PROVIDER = read("MAP_PROVIDER");
 const NAVER_KEY_ID = read("NAVER_KEY_ID") || "";
+const NAVER_SEARCH_FN = read("NAVER_SEARCH_FN") || "";
 
 console.log("── 네 줄이 제자리에 있는지");
 for (const [n, v] of [["SUPABASE_URL", URL_], ["SUPABASE_ANON_KEY", KEY],
@@ -120,10 +121,34 @@ if (MAP_PROVIDER === "naver") {
     "너무 길면 Client Secret 을 넣으신 것일 수 있습니다)");
   console.log("  참고   네이버는 신용카드 등록이 필수이고, 이름 검색은 " +
               "지역 검색 Edge Function 을 올려야 열립니다");
-} else {
-  ok(!NAVER_KEY_ID || MAP_PROVIDER === "naver",
-    "카카오를 쓰는 동안 NAVER_KEY_ID 는 비어 있어도 됩니다 " +
-    `(지금 ${NAVER_KEY_ID ? "값이 있음 — 바꾸실 거면 MAP_PROVIDER 도 함께" : "비어 있음"})`);
+} else if (NAVER_KEY_ID) {
+  /* ★ 이건 실패가 아닙니다 — 의도한 상태입니다.
+
+     열쇠는 넣어두고 MAP_PROVIDER 는 kakao 로 두면, 주소에
+     ?map=naver 를 붙여 사장님만 네이버를 보면서 친구들 링크는
+     그대로 카카오로 둘 수 있습니다. 그게 권하는 순서입니다.
+
+     처음에 이걸 "반쪽만 바꾼 상태" 로 보고 실패로 잡았는데,
+     ?map= 통로를 만들기 전에 쓴 단정이었습니다. */
+  console.log("  참고   네이버 Client ID 는 채워져 있고 기본 지도는 카카오입니다");
+  console.log("         → 주소에 ?map=naver 를 붙이면 사장님만 네이버로 봅니다");
+  console.log("         → 다 됐으면 MAP_PROVIDER 를 \"naver\" 로 바꾸세요");
+}
+
+/* ---------- 1-2-2. 네이버 장소 검색 함수 ---------- */
+if (NAVER_SEARCH_FN) {
+  ok(/^[a-z0-9][a-z0-9-]{0,40}$/.test(NAVER_SEARCH_FN),
+    `NAVER_SEARCH_FN 이 Supabase 함수 이름 모양  (${JSON.stringify(NAVER_SEARCH_FN)})`);
+  /* ★ 여기에 열쇠를 적는 실수를 막습니다.
+     "Client ID 를 넣는 칸" 이 위에 있어서, 검색 쪽도 그런 줄 알고
+     키를 적어 넣기 쉽습니다. 함수 이름은 소문자·숫자·붙임표뿐이라
+     키를 넣으면 모양에서 걸립니다. 그래도 한 번 더 말해둡니다. */
+  ok(NAVER_SEARCH_FN.length <= 40 && !/[A-Z_=]/.test(NAVER_SEARCH_FN),
+    "NAVER_SEARCH_FN 에 열쇠가 아니라 함수 이름이 들어 있음 " +
+    "(Client ID/Secret 은 Supabase → Edge Functions → Secrets 에)");
+} else if (MAP_PROVIDER === "naver") {
+  console.log("  참고   네이버 지도인데 검색 함수가 없어서 이름 검색은 쉬는 중입니다");
+  console.log("         → 링크 붙여넣기와 지도에서 찍기는 그대로 됩니다");
 }
 
 /* ---------- 1-3. 링크 풀기 함수 이름 ---------- */

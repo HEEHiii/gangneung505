@@ -221,6 +221,165 @@ eq(errors2.length, 0, `지도 없이도 콘솔 오류 없음${errors2.length ? "
 await ctx2.close();
 
 eq(errors.length, 0, `콘솔 오류 없음${errors.length ? " — " + errors[0] : ""}`);
+
+
+/* ============================================================
+   네이버로 이름 검색
+
+   ★ 주소에 ?map=naver 를 붙여 공급자를 바꿉니다 (config.js 를
+     고치지 않고 시험하는 그 통로입니다).
+
+   ★ 네트워크는 가짜로 꽂습니다.
+     네이버 지역 검색은 Client Secret 이 필요해 Edge Function 을
+     거치는데, 그 "부르는 함수" 를 places.js 가 밖에서 받습니다
+     (setSearchProxy). 그래서 검사에서는 미리 답을 정해둔 함수를
+     꽂으면 됩니다 — 열쇠도, 할당량도, 네트워크도 필요 없습니다.
+   ============================================================ */
+{
+  console.log("\n── 네이버로 이름 검색");
+  const ctxN = await browser.newContext();
+  const pageN = await ctxN.newPage();
+  const errN = [];
+  pageN.on("pageerror", (e) => errN.push(String(e)));
+  pageN.on("console", (m) => { if (m.type() === "error") errN.push(m.text()); });
+
+  await pageN.goto(`${BASE}/tests/fixtures/places.html?map=naver`);
+  await pageN.waitForFunction(() => window.__ready === true);
+
+  /* ---------- 함수를 안 꽂으면 ----------
+     ★ 조용히 빈 목록을 주면 안 됩니다. "검색이 안 되는데 왜
+       안 되는지 모르는" 화면이 가장 나쁩니다. */
+  const noProxy = await pageN.evaluate(async () => {
+    try { await window.P.searchByKeyword("초당순두부"); return "안 던짐"; }
+    catch (e) { return e.message; }
+  });
+  ok(noProxy.includes("네이버"), `검색 함수가 없으면 왜 안 되는지 말한다  (${noProxy})`);
+
+  /* ---------- 꽂고 나면 ---------- */
+  await pageN.evaluate(() => {
+    window.__asked = [];
+    window.P.setSearchProxy((q, o) => {
+      window.__asked.push({ q, o });
+      return Promise.resolve({
+        ok: true,
+        items: [
+          { title: "<b>초당</b>할머니순두부", category: "한식 > 두부요리",
+            roadAddress: "강릉시 초당순두부길 77", link: "https://a.example",
+            mapx: "128.9110", mapy: "37.7900" },
+          { title: "테라로사 커피공장", category: "카페,디저트 > 카페",
+            roadAddress: "강릉시 구정면", link: "https://b.example",
+            mapx: "128.8686", mapy: "37.6878" },
+          { title: "부산 어딘가", category: "한식 > 회",
+            roadAddress: "부산시", link: "", mapx: "129.1603", mapy: "35.1587" },
+        ],
+      });
+    });
+  });
+
+  const hits = await pageN.evaluate(() =>
+    window.P.searchByKeyword("순두부", { bbox: window.R.regionByCode("gangneung").bbox }));
+
+  eq(hits.length, 3, "세 곳을 읽었다");
+  eq(hits[0].name, "초당할머니순두부", "이름에서 <b> 가 떨어졌다");
+  eq(hits[0].kind, "food", "한식 → 식당");
+  eq(hits[1].kind, "cafe", "카페,디저트 → 카페  ★ 식당·카페가 저절로 갈린다");
+  eq(hits[0].lat, 37.79, "위도는 mapy");
+  eq(hits[0].kakao_place_id, null, "kakao_place_id 는 비어 있다");
+
+  /* ★ 네이버 지역 검색에는 범위(bounds)가 없습니다. 그래서 부산
+       가게가 섞여 올 수 있고, 섞이면 표시해 줘야 합니다 —
+       고르는 사람이 "이건 멀다" 를 알아야 하니까요. */
+  eq(hits[0].nearby, true, "강릉 가게는 지역 안으로 표시");
+  eq(hits[2].nearby, false, "부산 가게는 지역 밖으로 표시 (네이버는 범위를 못 넘김)");
+
+  const asked = await pageN.evaluate(() => window.__asked);
+  eq(asked.length, 1, "서버를 한 번만 불렀다");
+  eq(asked[0].q, "순두부", "친 글자를 그대로 넘겼다");
+
+  /* ---------- 5곳 천장 안내 ---------- */
+  console.log("── 5곳 천장 안내");
+  const note5 = await pageN.evaluate(async () => {
+    window.P.setSearchProxy(() => Promise.resolve({
+      ok: true,
+      items: new Array(5).fill(0).map((_, i) => ({
+        title: `집${i}`, category: "한식", roadAddress: "강릉",
+        mapx: "128.9", mapy: "37.79",
+      })),
+    }));
+    await window.P.searchByKeyword("카페");
+    return window.P.searchNote();
+  });
+  ok(note5.includes("5곳"), `꽉 차면 "5곳까지" 를 알려준다  (${note5.slice(0, 40)}…)`);
+
+  const note3 = await pageN.evaluate(async () => {
+    window.P.setSearchProxy(() => Promise.resolve({
+      ok: true,
+      items: new Array(3).fill(0).map((_, i) => ({
+        title: `집${i}`, category: "한식", roadAddress: "강릉",
+        mapx: "128.9", mapy: "37.79",
+      })),
+    }));
+    await window.P.searchByKeyword("초당순두부");
+    return window.P.searchNote();
+  });
+  eq(note3, "", "3곳이면 안내하지 않는다 (없는 가게를 찾아 헤매지 않게)");
+
+  /* ---------- 서버가 못 답했을 때 ----------
+     왜 안 됐는지는 store 가 알고 있으므로, 여기서 추측해 적으면
+     화면에 서로 다른 설명이 둘 돌아다닙니다. 조용히 비웁니다. */
+  const dead = await pageN.evaluate(async () => {
+    window.P.setSearchProxy(() => Promise.resolve(null));
+    return (await window.P.searchByKeyword("아무거나")).length;
+  });
+  eq(dead, 0, "서버가 못 답하면 빈 목록 (터지지 않는다)");
+
+  /* ---------- 카테고리 검색은 네이버에 없습니다 ---------- */
+  console.log("── 네이버에 없는 기능");
+  const cat = await pageN.evaluate(() => window.P.searchByCategory("AT4", { bbox: null }));
+  eq(cat.length, 0, "카테고리로 훑기는 빈 목록 (네이버에 그 기능이 없음)");
+
+  const seed = await pageN.evaluate(() =>
+    window.P.seedSpots(window.R.regionByCode("gangneung")));
+  eq(seed.length, 0, "관광지 자동 채우기도 빈 목록 (큐레이션 파일이 그 자리를 메움)");
+
+  /* ---------- 주소 → 좌표는 지도 SDK 로 됩니다 ----------
+     ★ 상호명 검색과 달리 이건 서버가 필요 없습니다.
+       naver.maps.Service.geocode 가 지도 SDK 안에 있습니다. */
+  console.log("── 주소로 찾기 (네이버는 지도 SDK 로)");
+  const addr = await pageN.evaluate(async () => {
+    window.naver = {
+      maps: {
+        Service: {
+          geocode(opts, cb) {
+            cb("OK", { v2: { addresses: [{
+              roadAddress: "강원특별자치도 강릉시 초당순두부길 77",
+              jibunAddress: "강릉시 초당동 1-1",
+              x: "128.9110", y: "37.7900",
+              addressElements: [{ types: ["BUILDING_NAME"], longName: "초당할머니순두부" }],
+            }] } });
+          },
+        },
+      },
+    };
+    return await window.P.searchByAddress("강릉시 초당순두부길 77");
+  });
+  eq(addr.length, 1, "주소 한 줄을 좌표로 바꿨다");
+  eq(addr[0].lat, 37.79, "위도");
+  eq(addr[0].lng, 128.911, "경도");
+  eq(addr[0].name, "초당할머니순두부", "건물 이름이 있으면 이름으로 쓴다");
+  eq(addr[0].source, "address", "출처는 address");
+
+  /* SDK 가 없으면 빈 목록 — 던지지 않습니다 */
+  const addrOff = await pageN.evaluate(async () => {
+    delete window.naver;
+    return (await window.P.searchByAddress("강릉시 어딘가 1")).length;
+  });
+  eq(addrOff, 0, "지도 SDK 가 없으면 빈 목록 (터지지 않는다)");
+
+  eq(errN.length, 0, `네이버 경로에서 콘솔 오류 없음${errN.length ? " — " + errN[0] : ""}`);
+  await ctxN.close();
+}
+
 await browser.close();
 
 console.log("");

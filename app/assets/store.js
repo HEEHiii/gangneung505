@@ -17,7 +17,7 @@
    ============================================================ */
 
 import { rpc, RpcError, getClient } from "./supa.js";
-import { hasBackend, SUPABASE_URL, SUPABASE_ANON_KEY, RESOLVE_FN,
+import { hasBackend, SUPABASE_URL, SUPABASE_ANON_KEY, RESOLVE_FN, NAVER_SEARCH_FN,
          PHOTO_FN } from "./config.js";
 import { voterKey, newId } from "./session.js";
 
@@ -257,6 +257,12 @@ export function createStore(slug) {
      그냥 조용히 실패하면 사장님도 저도 원인을 알 수가 없습니다. */
   let resolveOff = false;
   let lastResolveNote = "";
+
+  /* 네이버 장소 검색도 같은 규칙 — 통을 따로 둡니다.
+     링크 풀기가 안 된다고 검색까지 막히면, 멀쩡한 기능이
+     덤으로 죽습니다 (원인도 서로 다릅니다). */
+  let searchOff = false;
+  let lastSearchNote = "";
 
   /* 사진 보관함이 연결돼 있는지. null = 아직 안 물어봄 */
   let galleryReady = null;
@@ -706,6 +712,84 @@ export function createStore(slug) {
           ? "링크 풀기가 너무 오래 걸려요"
           : "링크 풀기 서버에 닿지 못했어요 "
             + `(${RESOLVE_FN} 의 Verify JWT 를 끄거나 함수 이름을 확인해주세요)`;
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+
+    /* ---------- 네이버 장소 검색 ----------
+       카카오는 지도 SDK 안에 검색이 들어 있어서 이런 게 없었습니다.
+       네이버는 Client Secret 이 필요해 작은 서버를 거칩니다.
+
+       ★ 배포 안 돼 있어도 괜찮습니다.
+         resolveShort 와 같은 규칙입니다 — 한 번 불러보고 설정
+         문제면 이번 방문 동안 다시 시도하지 않습니다. 매번
+         404 를 기다리면 글자 칠 때마다 멈춘 것처럼 보입니다. */
+    get searchNote() { return lastSearchNote; },
+
+    async naverSearch(query, opts = {}) {
+      if (!online || searchOff || !NAVER_SEARCH_FN) return null;
+      const token = need();
+      lastSearchNote = "";
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 8000);
+      try {
+        const res = await fetch(`${SUPABASE_URL}/functions/v1/${NAVER_SEARCH_FN}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            apikey: SUPABASE_ANON_KEY,
+            authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          },
+          body: JSON.stringify({
+            token, query: String(query || ""),
+            display: opts.size || 5,
+            sort: opts.sort === "comment" ? "comment" : "random",
+          }),
+          signal: ctl.signal,
+        });
+
+        if (res.status === 404) {
+          searchOff = true;
+          lastSearchNote = `장소 검색 함수 "${NAVER_SEARCH_FN}" 를 찾지 못했어요 `
+                         + "(Supabase 주소창의 /functions/<이름>/details 와 맞는지 확인해주세요)";
+          return null;
+        }
+        if (res.status === 401) {
+          searchOff = true;
+          lastSearchNote = "장소 검색이 막혀 있어요 "
+                         + `(Edge Functions → ${NAVER_SEARCH_FN} → Verify JWT 를 꺼주세요)`;
+          return null;
+        }
+
+        const got = await res.json().catch(() => null);
+
+        /* 503 nokey 는 "비밀을 안 넣었다" 입니다 — 다시 시도해도
+           똑같으니 그만두지만, 무엇을 해야 하는지는 꼭 말해줍니다. */
+        if (got && got.code === "nokey") {
+          searchOff = true;
+          lastSearchNote = got.message || "네이버 검색 열쇠가 서버에 없어요";
+          return null;
+        }
+        if (res.status >= 500 && !got) {
+          searchOff = true;
+          lastSearchNote = `장소 검색 서버에 문제가 있어요 (${res.status})`;
+          return null;
+        }
+
+        if (got && got.ok && Array.isArray(got.items)) return got;
+
+        /* 403(토큰·횟수) 과 429(네이버 한도) 는 상황이 바뀔 수
+           있으므로 끄지 않습니다. 다음에 다시 해보면 됩니다. */
+        lastSearchNote = (got && got.message) || `검색하지 못했어요 (${res.status})`;
+        return null;
+      } catch (e) {
+        searchOff = true;
+        lastSearchNote = (e && e.name === "AbortError")
+          ? "검색이 너무 오래 걸려요"
+          : "장소 검색 서버에 닿지 못했어요 "
+            + `(${NAVER_SEARCH_FN} 의 Verify JWT 를 끄거나 함수 이름을 확인해주세요)`;
         return null;
       } finally {
         clearTimeout(timer);
