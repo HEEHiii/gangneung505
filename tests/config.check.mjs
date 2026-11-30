@@ -47,6 +47,8 @@ const KAKAO = read("KAKAO_JS_KEY");
 const PHOTO_FN = read("PHOTO_FN");
 const PROVIDER = read("LOGIN_PROVIDER");
 const RESOLVE_FN = read("RESOLVE_FN");
+const MAP_PROVIDER = read("MAP_PROVIDER");
+const NAVER_KEY_ID = read("NAVER_KEY_ID") || "";
 
 console.log("── 네 줄이 제자리에 있는지");
 for (const [n, v] of [["SUPABASE_URL", URL_], ["SUPABASE_ANON_KEY", KEY],
@@ -97,6 +99,33 @@ if (PROVIDER === "kakao") {
   console.log("  참고   카카오는 비즈앱 전환이 끝난 뒤에만 됩니다 (KOE205)");
 }
 
+/* ---------- 1-2-1. 어느 지도를 쓰나 ----------
+   ★ 여기서 막는 사고는 "반쪽만 바꾼 상태" 입니다.
+     MAP_PROVIDER 만 "naver" 로 고치고 NAVER_KEY_ID 를 비워두면,
+     배포는 성공하고 지도 자리에만 안내판이 떠서 왜 그런지
+     알기 어렵습니다. 올리기 전에 여기서 잡습니다. */
+console.log("── 어느 지도를 쓰나");
+const MAPS = ["kakao", "naver"];
+ok(MAPS.includes(MAP_PROVIDER),
+  `MAP_PROVIDER 가 아는 값  (지금 ${JSON.stringify(MAP_PROVIDER)})`);
+
+if (MAP_PROVIDER === "naver") {
+  ok(!!NAVER_KEY_ID,
+    "네이버를 쓰기로 했으면 NAVER_KEY_ID 가 채워져 있어야 함 " +
+    "(ncloud 콘솔 → Maps → Application → 인증 정보 → Client ID)");
+  /* Client Secret 을 Client ID 자리에 붙여넣는 실수가 흔합니다.
+     ID 는 짧고(보통 10자 안팎 소문자·숫자), Secret 은 깁니다. */
+  ok(!NAVER_KEY_ID || NAVER_KEY_ID.length <= 40,
+    `NAVER_KEY_ID 가 Client ID 길이  (${NAVER_KEY_ID.length}자 — ` +
+    "너무 길면 Client Secret 을 넣으신 것일 수 있습니다)");
+  console.log("  참고   네이버는 신용카드 등록이 필수이고, 이름 검색은 " +
+              "지역 검색 Edge Function 을 올려야 열립니다");
+} else {
+  ok(!NAVER_KEY_ID || MAP_PROVIDER === "naver",
+    "카카오를 쓰는 동안 NAVER_KEY_ID 는 비어 있어도 됩니다 " +
+    `(지금 ${NAVER_KEY_ID ? "값이 있음 — 바꾸실 거면 MAP_PROVIDER 도 함께" : "비어 있음"})`);
+}
+
 /* ---------- 1-3. 링크 풀기 함수 이름 ---------- */
 console.log("── 짧은 링크 풀기");
 if (RESOLVE_FN !== null) {
@@ -133,7 +162,16 @@ ok(!/export const R2_PUBLIC_BASE/.test(src),
 /* ---------- 4. 지금 어떤 모드인지 알려주기 ---------- */
 console.log("── 지금 상태");
 console.log(`  저장   ${URL_ && KEY ? "Supabase 서버 (친구와 합쳐짐)" : "이 브라우저에만"}`);
-console.log(`  지도   ${KAKAO ? "카카오 지도" : "안내판으로 대체"}`);
+/* 지금 쓰는 지도는 MAP_PROVIDER 가 정합니다 — 카카오 키가 있는지가
+   아니라. 둘 다 채워져 있을 수 있어서, 키로 판단하면 거짓을 찍습니다. */
+const mapNow = MAP_PROVIDER === "naver"
+  ? (NAVER_KEY_ID ? "네이버 지도" : "네이버 지도 (Client ID 없음 → 안내판)")
+  : (KAKAO ? "카카오 지도" : "카카오 지도 (키 없음 → 안내판)");
+console.log(`  지도   ${mapNow}`);
+if (MAP_PROVIDER === "naver") {
+  console.log("  검색   쉬는 중 — 네이버 지도에는 상호명 검색이 없습니다 " +
+              "(링크 붙여넣기·지도에서 찍기는 됩니다)");
+}
 console.log(`  갤러리 ${PHOTO_FN} (연결됐는지는 열 때 확인합니다)`);
 console.log(`  로그인 ${PROVIDER}`);
 console.log(`  링크풀기 ${RESOLVE_FN}`);

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>지도 공급자 스위치 테스트 발판</title>
+<style>
+  #map { width: 600px; height: 320px; }
+  .stub-ov { display: inline-block; }
+</style>
+</head>
+<body>
+<!-- mapapi.js 가 어느 지도를 고르는지 보는 발판입니다. 배포되지 않습니다.
+     주소에 ?map=naver / ?map=kakao 를 붙여서 확인합니다. -->
+<div id="map"></div>
+
+<script type="module">
+  import {
+    createMap, mapProvider, mapName, mapReady, searchReady, mapKey,
+  } from "/app/assets/mapapi.js";
+
+  window.__p = { createMap, mapProvider, mapName, mapReady, searchReady, mapKey };
+  window.__ready = true;
+</script>
+</body>
+</html>

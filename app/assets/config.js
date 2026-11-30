@@ -46,6 +46,58 @@ export const KAKAO_JS_KEY = "e23289f2dcaab6a5e4a84be7808dadf5";
 
 
 /* ------------------------------------------------------------
+   2-0) 어느 지도를 쓸까  —  "kakao" | "naver"
+
+   ★ 이 한 줄만 바꾸면 지도가 바뀝니다. 나머지는 안 건드립니다.
+
+   ── 네이버로 바꾸기 전에 알아야 하는 것 ──────────────────
+
+   ① 신용카드 등록이 필수입니다.
+      네이버 클라우드 플랫폼(ncloud.com)은 가입할 때 결제수단을
+      요구합니다. 지도는 건당 0.1원이고 대표계정 월 600만건이
+      무료라 실제로는 계속 0원일 겁니다 — 우리 사용량은 거기
+      한참 못 미칩니다. 그래도 카드를 걸어두는 상태가 됩니다.
+      콘솔에 "한도 설정"이 있으니 켜두세요.
+
+   ② 이름으로 장소 검색이 당장은 안 됩니다.
+      네이버 지도 SDK 에는 상호명 검색이 없습니다. 주소→좌표
+      변환만 있습니다. 상호명 검색은 "검색 API 의 지역 검색"
+      이라는 다른 제품이고, Client Secret 이 필요해서 브라우저에
+      둘 수 없습니다 — Edge Function 을 거쳐야 합니다.
+      그걸 올리기 전까지는 "링크 붙여넣기"와 "지도에서 찍기"로
+      장소를 넣습니다. 화면에도 그렇게 적힙니다.
+      (게다가 지역 검색은 한 번에 최대 5건입니다. 카카오는 15건)
+
+   ③ 이미 만들어진 방은 그대로 돕니다.
+      저장된 좌표는 카카오든 네이버든 같은 위경도입니다.
+      다만 kakao_place_id 로 걸어둔 "중복 추가 막기"는 카카오로
+      넣은 장소에만 걸립니다.
+   ------------------------------------------------------------ */
+export const MAP_PROVIDER = "kakao";
+
+
+/* ------------------------------------------------------------
+   2-0-1) 네이버 지도 Client ID  (MAP_PROVIDER 가 "naver" 일 때만 씀)
+
+   ncloud.com → Console → Services → Application Services → Maps
+     → 이용 신청 → Application 등록
+
+   ★ 등록할 때 반드시 확인할 것
+     · **Dynamic Map 을 체크**하세요.
+       빠지면 429 (Quota Exceed) 가 납니다. 공식 문서에
+       그렇게 적혀 있습니다.
+     · 서비스 URL 에 아래 둘을 등록 (포트와 경로는 빼고, 최대 10개)
+         https://heehiii.github.io
+         http://localhost
+     · [인증 정보] 에서 Client ID 를 복사해 아래에 넣으세요.
+
+   ★ 같은 화면의 Client Secret 은 여기 넣지 마세요.
+     지도는 Client ID 만 씁니다. Secret 은 서버용입니다.
+   ------------------------------------------------------------ */
+export const NAVER_KEY_ID = "";
+
+
+/* ------------------------------------------------------------
    2-1) 방장이 로그인할 때 쓸 서비스
 
    ★ 로그인하는 사람은 "방을 만드는 사람" 한 명뿐입니다.
@@ -149,6 +201,31 @@ export function loginProvider() {
   return LOGIN_PROVIDER;
 }
 
+/* ------------------------------------------------------------
+   시험용 — 주소에 ?map=naver 를 붙인 그 한 번만 다른 지도로
+
+   위 로그인과 똑같은 이유입니다. MAP_PROVIDER 를 바꿔서
+   확인하면, 안 될 경우(서비스 URL 등록 누락, Dynamic Map
+   미선택, 429) 그동안 모두가 지도를 못 봅니다.
+
+   쓰는 법: 방 링크 뒤에 &map=naver 를 붙여서 열어보세요.
+     …/app/room.html?r=742GGJQRB&map=naver
+   휴대폰에서 이렇게 한 번 확인한 뒤에 MAP_PROVIDER 를 바꾸면
+   됩니다. 반대로 &map=kakao 로 되돌려 볼 수도 있습니다.
+
+   ★ 이 값은 저장되지 않습니다. 주소를 떼면 원래대로입니다.
+     그래서 친구들에게 보내는 링크에는 영향이 없습니다.
+   ------------------------------------------------------------ */
+const MAP_CHOICES = ["kakao", "naver"];
+
+export function mapChoice() {
+  try {
+    const want = new URLSearchParams(location.search).get("map");
+    if (want && MAP_CHOICES.includes(want)) return want;
+  } catch (_) { /* location 이 없는 곳(테스트 등)에서는 기본값 */ }
+  return MAP_PROVIDER;
+}
+
 /* 로그인 버튼에 쓸 이름 — 설정과 화면 문구가 어긋나지 않게 한 곳에서 만듭니다 */
 export const loginName = () => {
   const p = loginProvider();
@@ -158,8 +235,11 @@ export const loginName = () => {
 /* 서버에 저장하며 친구와 합칠 수 있는 상태인가 */
 export const hasBackend = () => !!(SUPABASE_URL && SUPABASE_ANON_KEY);
 
-/* 지도를 띄울 수 있는 상태인가 */
-export const hasMap = () => !!KAKAO_JS_KEY;
+/* 지도를 띄울 수 있는 상태인가 — 지금 고른 공급자의 열쇠가 있나.
+   ★ MAP_PROVIDER 가 아니라 mapChoice() 를 봅니다. 그래야
+     ?map=naver 로 시험할 때 "열쇠가 없다"를 제대로 알려줍니다. */
+export const hasMap = () =>
+  mapChoice() === "naver" ? !!NAVER_KEY_ID : !!KAKAO_JS_KEY;
 
 /* 사진 갤러리는 설정값으로 판단하지 않습니다.
    Edge Function 에 한 번 물어보고 답으로 압니다 (store.js 참고) —

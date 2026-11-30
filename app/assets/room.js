@@ -14,10 +14,10 @@
 
 import { $, $$, esc, toast, fmtRange, won, saveBlob, saveLabel } from "./dom.js";
 import { distanceKm, prettyKm, parsePos } from "./geo.js";
-import { KAKAO_JS_KEY, hasBackend, hasMap } from "./config.js";
+import { hasBackend, hasMap } from "./config.js";
 import { regionByCode, THEMES } from "./regions.js";
 import { pickPoints, layoutCard, renderCard, canDraw, totalKm } from "./card.js";
-import { loadKakao, kakaoReady, createMap } from "./kakaomap.js";
+import { loadMapSdk, createMap, searchReady, mapName } from "./mapapi.js";
 import { searchByKeyword, searchByAddress, looksLikeAddress,
          seedSpots, resolveLink, findHub } from "./places.js";
 import { createStore, peekRoom, resumeRoom, setRoomPassword, deleteRoom } from "./store.js";
@@ -350,7 +350,11 @@ async function loadSeeded() {
     } catch (_) { /* 아래 실시간 검색으로 */ }
   }
 
-  if (!kakaoReady()) return;
+  /* ★ mapReady() 가 아니라 searchReady() 입니다.
+     여기서 하는 일은 지도를 띄우는 게 아니라 "이 지역 관광지를
+     검색해 오는 것"이고, 지도와 장소 검색은 서로 다른 제품입니다.
+     네이버 지도에는 상호명 검색이 없어서 지도는 떠도 이건 못 합니다. */
+  if (!searchReady()) return;
   try {
     seeded = await seedSpots(region || {
       bbox: null, center: room.center, hubQuery: null,
@@ -366,7 +370,7 @@ async function initStay() {
   if (inited.stay) return;
   inited.stay = true;
 
-  if (hasMap()) { try { await loadKakao(KAKAO_JS_KEY); } catch (_) {} }
+  if (hasMap()) { try { await loadMapSdk(); } catch (_) {} }
   await loadSeeded();
 
   maps.stay = createMap("map-stay", { center: room.center, level: room.map_level });
@@ -1061,8 +1065,19 @@ function makeAdder({ slot, kind, mapKey, label }) {
       const pos = parsePos(v);
       if (pos) return add({ name: v, lat: pos.lat, lng: pos.lng, source: "pick" });
 
-      if (!kakaoReady()) {
-        return say("지도 키가 없어서 이름 검색은 아직 안 돼요. 링크를 붙여넣거나 지도에서 찍어주세요.", true);
+      /* ★ 안 되는 이유가 두 가지입니다 — 섞어 적으면 사장님이
+           엉뚱한 곳을 고치게 됩니다.
+             · 열쇠가 없다        → 열쇠를 넣으면 됩니다
+             · 네이버 지도를 쓴다 → 열쇠와 무관합니다. 네이버 지도
+                                   SDK 에 상호명 검색이 아예 없습니다 */
+      if (!searchReady()) {
+        return say(
+          hasMap()
+            ? `${mapName()}에서는 이름 검색이 아직 안 돼요. ` +
+              "링크를 붙여넣거나 지도에서 찍어주세요."
+            : "지도 키가 없어서 이름 검색은 아직 안 돼요. " +
+              "링크를 붙여넣거나 지도에서 찍어주세요.",
+          true);
       }
       /* ★ 주소도 받습니다.
 
@@ -1686,7 +1701,7 @@ async function onBuildPlan() {
     let hub = room.hub || null;
     if (!hub && room.region_code) {
       const region = regionByCode(room.region_code);
-      if (region && region.hubQuery && kakaoReady()) {
+      if (region && region.hubQuery && searchReady()) {
         try { hub = await findHub(region); } catch (_) { /* 없으면 숙소 기준 */ }
       }
     }

@@ -14,8 +14,8 @@
 
 import { REGIONS, regionByCode, seasonFor, THEMES } from "./regions.js";
 import { $, $$, esc, toast, fmtRange, copyText, enumerateDays } from "./dom.js";
-import { hasBackend, hasMap, roomUrl, KAKAO_JS_KEY, loginName } from "./config.js";
-import { loadKakao, kakaoReady } from "./kakaomap.js";
+import { hasBackend, hasMap, roomUrl, loginName } from "./config.js";
+import { loadMapSdk, searchReady, mapName } from "./mapapi.js";
 import { searchByKeyword, findHub } from "./places.js";
 import { currentUser, signIn, readReturn, sweepPending, signOut } from "./auth.js";
 import { createRoom, listMyRooms, tabReport } from "./store.js";
@@ -25,15 +25,34 @@ import { rememberRoom, recentRooms } from "./session.js";
 let custom = null;        // { name, lat, lng }
 let busy = false;
 
-/* ★ "지도를 쓸 수 있나"의 기준
+/* ★ "이름으로 장소를 검색할 수 있나"의 기준
    설정 키가 있는지가 아니라 SDK 가 실제로 준비됐는지로 판단합니다.
    키는 있는데 도메인 등록이 안 돼 로딩이 실패할 수도 있고, 반대로
    테스트처럼 SDK 가 이미 올라와 있을 수도 있습니다.
-   hasMap() 은 처음 안내 문구에만 쓰고, 동작은 이 함수로 가릅니다. */
-async function ensureMap() {
-  if (kakaoReady()) return true;
-  if (!hasMap()) return false;
-  return await loadKakao(KAKAO_JS_KEY);
+   hasMap() 은 처음 안내 문구에만 쓰고, 동작은 이 함수로 가릅니다.
+
+   ★ 이 화면에서 지도를 쓰는 곳은 전부 "검색"입니다 — 직접 지역
+     검색과 거점(역) 찾기. 지도를 그리는 데는 안 씁니다. 그래서
+     mapReady() 가 아니라 searchReady() 로 가릅니다. 네이버 지도에는
+     상호명 검색이 없어서 지도는 떠도 이건 안 됩니다. */
+async function ensureSearch() {
+  if (!searchReady()) {
+    if (!hasMap()) return false;
+    await loadMapSdk();          // 아직 안 올라왔을 수 있습니다
+  }
+  return searchReady();
+}
+
+/* 이름 검색이 안 될 때 쓰는 문구.
+   ★ 두 가지 이유가 서로 다릅니다 — 섞어 적으면 사장님이 엉뚱한
+     곳을 고치게 됩니다.
+       · 열쇠가 없다        → 열쇠를 넣으면 됩니다
+       · 네이버 지도를 쓴다 → 열쇠와 무관합니다. 네이버 지도 SDK 에
+                             상호명 검색이 아예 없습니다 */
+function noSearchMsg() {
+  return hasMap()
+    ? `${mapName()}에서는 직접 검색이 아직 안 돼요. 목록에서 골라주세요.`
+    : "지도 키가 없어서 직접 검색은 아직 쓸 수 없어요. 목록에서 골라주세요.";
 }
 
 /* ============================================================
@@ -107,10 +126,9 @@ function onRegionChange() {
   $("#custom-wrap").hidden = !isCustom;
   if (!isCustom) { custom = null; return; }
 
-  ensureMap().then((can) => {
+  ensureSearch().then((can) => {
     if (can) return;
-    $("#custom-note").textContent =
-      "지도 키가 없어서 직접 검색은 아직 쓸 수 없어요. 목록에서 골라주세요.";
+    $("#custom-note").textContent = noSearchMsg();
     $("#custom-note").classList.add("bad");
   });
 }
@@ -127,9 +145,9 @@ async function runCustomSearch() {
   list.hidden = true;
 
   try {
-    if (!await ensureMap()) {
+    if (!await ensureSearch()) {
       note.classList.add("bad");
-      note.textContent = "지도 키가 없어서 직접 검색은 아직 쓸 수 없어요. 목록에서 골라주세요.";
+      note.textContent = noSearchMsg();
       return;
     }
     const hits = await searchByKeyword(q, { size: 8 });
@@ -231,7 +249,7 @@ async function make(form) {
     const region = form.regionCode ? regionByCode(form.regionCode) : null;
     if (region) {
       try {
-        if (await ensureMap()) hub = await findHub(region);
+        if (await ensureSearch()) hub = await findHub(region);
       } catch (_) { /* 없으면 일정이 숙소부터 시작합니다 */ }
     }
 

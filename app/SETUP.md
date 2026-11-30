@@ -247,6 +247,79 @@ https://heehiii.github.io/gangneung505/app/?login=kakao
 
 ---
 
+## 선택 — 지도를 네이버로 바꾸기
+
+`config.js` 의 **`MAP_PROVIDER` 한 줄**로 바뀝니다. 다른 파일은 안 건드립니다.
+
+```js
+export const MAP_PROVIDER = "naver";
+export const NAVER_KEY_ID = "여기에 Client ID";
+```
+
+### 먼저 알아야 하는 것 세 가지
+
+**① 신용카드 등록이 필수입니다.**
+네이버 클라우드 플랫폼은 가입할 때 결제수단을 요구합니다.
+지도는 건당 0.1원이고 대표계정 **월 600만건이 무료**라 우리 사용량으로는
+계속 0원일 겁니다. 그래도 카드를 걸어두는 상태가 됩니다.
+콘솔에 **한도 설정**이 있으니 켜두세요.
+
+> 2025-07-01 부터 일부 지도 API 의 무료 이용량이 끝났다는 공지가
+> 한 번 있었습니다. 어느 상품까지인지가 아직 흐릿하니, 바꾸기 전에
+> 콘솔의 요금 안내를 한 번 보세요.
+
+**② 이름으로 장소 검색이 당장은 안 됩니다.**
+네이버 지도 SDK 에는 **상호명 검색이 없습니다.** 주소→좌표 변환만 있습니다.
+상호명 검색은 "검색 API 의 **지역 검색**" 이라는 다른 제품이고, Client Secret
+이 필요해서 브라우저에 둘 수 없습니다 — Edge Function 을 거쳐야 합니다.
+
+그걸 올리기 전까지는 **링크 붙여넣기**와 **지도에서 찍기**로 장소를 넣습니다.
+화면에도 그렇게 적힙니다. (지역 검색은 한 번에 최대 5건입니다. 카카오는 15건)
+
+**③ 이미 만들어진 방은 그대로 돕니다.**
+저장된 좌표는 어느 지도든 같은 위경도입니다. 다만 `kakao_place_id` 로
+걸어둔 "중복 추가 막기"는 카카오로 넣은 장소에만 걸립니다.
+
+### Client ID 받기
+
+1. [ncloud.com](https://www.ncloud.com) 가입 → **결제수단 등록**
+2. **Console → Services → Application Services → Maps** → 이용 신청
+3. **Application 등록**
+   - **Dynamic Map 을 체크** ← **가장 많이 빠뜨리는 단계**
+
+     > 빠지면 `429 (Quota Exceed)` 가 나고 지도만 안 뜹니다.
+     > [공식 문서](https://navermaps.github.io/maps.js.ncp/docs/tutorial-1-Getting-Client-ID.html)에
+     > 그렇게 적혀 있습니다.
+
+   - **서비스 URL** 에 아래 둘을 등록 (**포트와 경로는 빼고**, 최대 10개)
+     - `https://heehiii.github.io`
+     - `http://localhost`
+4. 목록에서 **[인증 정보]** → **Client ID** 복사 → `NAVER_KEY_ID`
+
+> ⚠️ 같은 화면의 **Client Secret 은 `config.js` 에 넣지 마세요.**
+> 지도는 Client ID 만 씁니다. Secret 은 서버용입니다.
+
+### 바꾸기 전에 휴대폰에서 한 번 시험하기
+
+**설정을 고치지 않고** 주소에 `&map=naver` 를 붙여서 열어보세요.
+
+```
+https://heehiii.github.io/gangneung505/app/room.html?r=742GGJQRB&map=naver
+```
+
+`&map=kakao` 로 되돌려 볼 수도 있습니다. 이 값은 **저장되지 않으므로**
+친구들에게 보낸 링크에는 영향이 없습니다.
+
+> 왜 이렇게 하나: `MAP_PROVIDER` 를 바꿔서 확인하면, 안 될 경우
+> (서비스 URL 누락 · Dynamic Map 미선택 · 429) 그동안 **모두가**
+> 지도를 못 봅니다. 로그인 시험용 `?login=` 과 같은 방식입니다.
+
+지도가 제대로 뜨는 걸 확인한 뒤에 `MAP_PROVIDER` 를 고치세요.
+`bash tests/run-all.sh` 가 **반쪽만 바꾼 상태**(`"naver"` 인데 Client ID 가 빔)를
+잡아줍니다.
+
+---
+
 ## 선택 — 짧은 링크 자동으로 풀기
 
 `naver.me` 같은 **짧은 주소**를 붙여넣어도 위치를 찾아주게 하는 기능입니다.
@@ -448,24 +521,33 @@ SQL Editor 에 **순서대로** 붙여넣고 Run:
 
 ### 통계는 나만 보기
 
-`0011` 을 올리면 **그 시점에 있던 계정**이 자동으로 명단에 들어갑니다.
-보통은 사장님 계정뿐이라 그걸로 끝입니다.
+**SQL 을 올려도 처음에는 아무도 못 봅니다 — 사장님도요.** 일부러 그렇습니다.
+명단(`app.admins`)이 비어 있으면 `is_admin()` 이 모두에게 거짓이라,
+카카오로 로그인한 사람도 통계를 볼 수 없습니다. 그러니 **사장님을 한 번
+직접 넣어야** 관리 화면이 열립니다.
 
-나중에 로그인 수단을 바꿔서 **새 계정이 생겼다면**(예: 깃허브 → 카카오)
-그 계정은 명단에 없습니다. 통계 칸이 안 보이면 그래서입니다. SQL Editor 에서:
+> 처음에는 `0011` 이 그 시점의 모든 계정을 자동으로 넣었습니다.
+> 사장님이 "카카오 로그인 한 사람도 볼 수 있음 안 되지" 라고 짚어주셔서
+> 없앴습니다. 혼자 쓸 때는 편했지만, 사람이 늘면 로그인한 전원이
+> 통계를 보게 되는 구조였습니다. **잠긴 상태가 기본인 쪽이 맞습니다.**
+
+`supabase/make-me-admin.sql` 을 SQL Editor 에서 두 단계로 돌리세요.
 
 ```sql
--- 누가 있는지 보기
+-- ① 누가 있는지 보기
 select u.id, u.email, u.created_at,
        (a.user_id is not null) as 관리자
   from auth.users u
   left join app.admins a on a.user_id = u.id
  order by u.created_at;
 
--- 나를 넣기 (위에서 찾은 id 를 넣으세요)
+-- ② 나를 넣기 (①에서 찾은 내 id 를 붙여넣으세요)
 insert into app.admins (user_id, note) values ('여기에-uuid', '나')
   on conflict (user_id) do nothing;
 ```
+
+로그인 수단을 바꾸면(예: 깃허브 → 카카오) **새 계정이 생깁니다.**
+그 계정은 명단에 없으니 통계가 안 보입니다 — 같은 방법으로 한 번 더 넣으세요.
 
 > **무엇이 기록되나요**
 > 날짜, 탭 이름, 숫자. 이 셋뿐입니다.
@@ -520,6 +602,9 @@ select
 | `service_role` 키를 config.js 에 | **`anon` / publishable 키** | 누구나 전체 삭제 가능 |
 | Client ID 복사할 때 **제목까지** 긁힘 | 값만 (`Ov23...`) | 로그인 화면이 404 |
 | Supabase provider 켜고 **Save** 안 누름 | Save 후 새로고침해 확인 | `provider is not enabled` |
+| (네이버) **Dynamic Map** 체크 안 함 | Application 수정에서 체크 | 지도 안 뜸 (429 Quota Exceed) |
+| (네이버) 서비스 URL 에 **포트까지** 적음 | `http://localhost` (포트 빼고) | 로컬에서만 지도 안 뜸 |
+| (네이버) `MAP_PROVIDER` 만 바꾸고 Client ID 를 비워둠 | 둘 다 채우기 | 지도 자리에 안내판 |
 
 > 위 세 줄은 **증상이 전부 같습니다** — "지도만 안 뜸". 그래서 하나씩
 > 지워가며 확인해야 합니다. 콘솔(F12)에 `[지도] SDK 를 불러오지

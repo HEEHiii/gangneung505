@@ -645,6 +645,41 @@ main{max-width:var(--maxw);margin:0 auto;padding:22px var(--gutter) 60px}
 /* 핀을 감싸는 틀 — CustomOverlay 가 이 요소를 그대로 얹습니다 */
 .pin-wrap{position:relative;display:flex;flex-direction:column;align-items:center;cursor:pointer}
 
+/* ───────── 네이버 지도용 핀 감쌈 ─────────
+   ★ 왜 .pin-wrap 을 그대로 못 쓰는가
+
+   카카오는 핀의 기준점을 비율로 받습니다 (yAnchor: 1 = 아래끝).
+   그래서 핀과 이름표를 세로로 쌓아 두면 쌓인 것 전체의 아래끝이
+   좌표에 놓였습니다.
+
+   네이버는 기준점을 픽셀로 받습니다 (anchor: Point(14, 28)).
+   그런데 이름표는 가게 이름 길이에 따라 너비·높이가 변해서
+   픽셀로 적을 수가 없습니다. 그래서 핀만 크기로 잡고 이름표는
+   아이콘 상자 밖으로 띄웁니다.
+
+   덤으로 더 맞게 됐습니다 — 카카오에서는 이름표가 핀을 위로
+   밀어 올리고 있어서 뾰족한 끝이 좌표보다 위에 있었습니다.
+   이제 끝이 좌표를 가리킵니다. */
+.pin-nv{position:relative;cursor:pointer}
+.pin-nv .pin-nv-label{
+  position:absolute;top:100%;left:50%;
+  transform:translateX(-50%);
+  margin-top:2px;
+}
+
+/* ★ 45도 돌아간 핀은 상자보다 아래로 삐죽 나옵니다.
+
+   한 변이 w 인 네모를 45도 돌리면 겉 상자가 w×1.414 로 커지므로,
+   아래로 (w×1.414 − w)/2 ≈ 0.21w 만큼 내려옵니다.
+   20px 핀이면 4.1px. 그런데 top:100% 는 돌기 전 상자(20px)를
+   기준으로 하니, 2px 만 띄우면 이름표가 뾰족한 끝에 2px 겹칩니다.
+   (검사가 −2.1px 로 잡아줬습니다)
+
+   관광지 점(.pin-spot)은 동그라미라 돌지 않으므로 그냥 2px 입니다.
+   그래서 핀 종류별로 나눕니다 — 한 값으로 맞추면 한쪽이 겹치거나
+   한쪽이 헐렁해집니다. */
+.pin-nv .pin-food ~ .pin-nv-label{margin-top:6px}
+
 /* 핀 옆 이름표.
    Leaflet 의 bindTooltip 에 해당하는 것이 카카오에는 없어서 직접 만듭니다. */
 .pin-label{
