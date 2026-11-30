@@ -94,7 +94,7 @@ export const MAP_PROVIDER = "kakao";
    ★ 같은 화면의 Client Secret 은 여기 넣지 마세요.
      지도는 Client ID 만 씁니다. Secret 은 서버용입니다.
    ------------------------------------------------------------ */
-export const NAVER_KEY_ID = "";
+export const NAVER_KEY_ID = "8igfat3ssf";
 
 
 /* ------------------------------------------------------------
