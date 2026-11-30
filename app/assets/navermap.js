@@ -185,7 +185,13 @@ export function createMap(elId, opts = {}) {
   const el = document.getElementById(elId);
   if (!el) throw new Error(`지도를 넣을 요소가 없습니다: #${elId}`);
   if (!naverReady()) {
-    return stubMap(elId, "네이버 지도 Client ID 가 설정되지 않았거나 주소가 등록되지 않았어요.");
+    /* 왜 못 띄웠는지를 나눠서 말합니다 — 고칠 곳이 다릅니다 */
+    return stubMap(elId, opts.noKey
+      ? "네이버 지도 Client ID 를 아직 넣지 않았어요. " +
+        "config.js 의 NAVER_KEY_ID 에 넣어주세요."
+      : "네이버 지도를 불러오지 못했어요. 네이버 클라우드 콘솔의 " +
+        "Maps → Application 에서 ① 지금 주소가 서비스 URL 에 등록돼 있는지 " +
+        "② Dynamic Map 이 체크돼 있는지 확인해주세요.");
   }
 
   const N = window.naver.maps;

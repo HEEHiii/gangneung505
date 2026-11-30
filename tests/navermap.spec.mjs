@@ -406,16 +406,40 @@ const browser = await chromium.launch();
 
   ok(!(await page.evaluate(() => window.__naverReady())), "SDK 가 없음을 안다");
 
+  /* ---------- ① 열쇠를 아직 안 넣은 경우 ----------
+     ★ 사장님이 실제로 겪은 상태입니다. 처음에는 두 이유를 뭉쳐서
+       "설정되지 않았거나 주소가 등록되지 않았어요" 라고 적어뒀는데,
+       그 문구를 보고 NCP 콘솔에서 있지도 않은 등록 문제를 찾으셨습니다.
+       화면이 고칠 곳을 바로 말해줘야 합니다. */
   await page.evaluate(() => {
-    window.m = window.__createMap("map", { center: [37.75, 128.87], level: 8 });
+    window.m = window.__createMap("map", { center: [37.75, 128.87], level: 8, noKey: true });
   });
 
   ok(await page.evaluate(() => window.m.ok === false), "ok 플래그가 false");
   ok(await page.locator("#map.map-off").count() === 1, "지도 자리에 안내판 class");
-  ok((await page.locator("#map .map-off-note").textContent()).includes("Client ID"),
-    "안내판이 뭘 해야 하는지 알려줌");
-  ok((await page.locator("#map .map-off-note").textContent()).includes("목록과 투표"),
-    "안내판이 '나머지는 된다'고 알려줌");
+
+  const noKeyText = await page.locator("#map .map-off-note").textContent();
+  ok(noKeyText.includes("NAVER_KEY_ID"),
+    `열쇠가 없을 때: 어느 칸에 넣어야 하는지 말해준다  (${noKeyText.slice(0, 45)}…)`);
+  ok(!noKeyText.includes("Dynamic Map") && !noKeyText.includes("서비스 URL"),
+    "열쇠가 없을 때: 콘솔 등록 얘기로 헛걸음시키지 않는다");
+  ok(noKeyText.includes("목록과 투표"), "안내판이 '나머지는 된다'고 알려줌");
+
+  /* ---------- ② 열쇠는 있는데 SDK 가 안 뜬 경우 ----------
+     서비스 URL 등록 누락이나 Dynamic Map 미체크입니다 — 고칠 곳이
+     콘솔이고, 그걸 짚어줘야 합니다. */
+  await page.evaluate(() => {
+    window.m = window.__createMap("map", { center: [37.75, 128.87], level: 8, noKey: false });
+  });
+  const loadFailText = await page.locator("#map .map-off-note").textContent();
+  ok(loadFailText.includes("Dynamic Map"),
+    `열쇠는 있을 때: Dynamic Map 체크를 짚어준다  (${loadFailText.slice(0, 45)}…)`);
+  ok(loadFailText.includes("서비스 URL"), "열쇠는 있을 때: 서비스 URL 등록도 짚어준다");
+  ok(!loadFailText.includes("NAVER_KEY_ID"),
+    "열쇠는 있을 때: config.js 를 다시 보라고 하지 않는다");
+
+  /* 두 문구가 실제로 달라야 의미가 있습니다 */
+  ok(noKeyText !== loadFailText, "두 경우의 문구가 서로 다르다");
 
   /* 메서드 이름이 전부 있어야 호출부가 분기 없이 돕니다 */
   const missing = await page.evaluate(() => {

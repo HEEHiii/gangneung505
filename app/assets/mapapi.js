@@ -66,8 +66,21 @@ export function mapReady() {
   return mapProvider() === "naver" ? naver.naverReady() : kakao.kakaoReady();
 }
 
+/* ★ 지도를 못 띄웠을 때 "왜"를 정확히 알려주려고 noKey 를 넘깁니다.
+
+   두 가지 이유를 뭉쳐서 "설정되지 않았거나 주소가 등록되지 않았어요"
+   라고 적어뒀더니, 열쇠를 아직 안 넣은 상태에서도 그 문구가 떠서
+   콘솔에서 있지도 않은 등록 문제를 찾게 됐습니다. 고칠 곳이 어디인지
+   화면이 바로 말해줘야 합니다.
+
+     · 열쇠가 비었다   → 넣으면 됩니다. 콘솔은 볼 필요 없습니다
+     · 열쇠는 있는데
+       SDK 가 안 떴다  → 서비스 URL 등록 / Dynamic Map 체크 문제
+
+   지도 모듈은 config.js 를 보지 않으므로(공급자를 모르는 게 그
+   파일들의 일입니다) 여기서 판단해 넘깁니다. */
 export function createMap(elId, opts = {}) {
-  return impl().createMap(elId, opts);
+  return impl().createMap(elId, { ...opts, noKey: !mapKey() });
 }
 
 /* ------------------------------------------------------------

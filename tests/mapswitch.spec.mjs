@@ -202,6 +202,23 @@ async function open(query, stub) {
   const tn = await rn.page.locator("#map .map-off-note").textContent();
   ok(tn.includes("네이버"), `네이버일 때는 네이버라고 적힌다  (${tn.slice(0, 40)}…)`);
   ok(!tn.includes("카카오"), "네이버 안내판에 카카오가 섞여 있지 않다");
+
+  /* ★ mapapi.js 가 "열쇠가 있나"를 제대로 넘기는지.
+
+     지도 모듈은 config.js 를 보지 않으므로(공급자를 모르는 게 그
+     파일들의 일입니다) mapapi.js 가 noKey 를 넣어줍니다. 그 배선이
+     끊기면 문구가 늘 한쪽으로 쏠리는데, 화면만 봐서는 알 수 없습니다.
+
+     지금 설정: 카카오 키는 있고, 네이버 Client ID 는 비었습니다.
+     그래서 서로 다른 문구가 나와야 맞습니다. */
+  ok(!rk.hasKey === false, "카카오는 키가 설정돼 있다 (이 검사의 전제)");
+  ok(rn.hasKey === false, "네이버는 Client ID 가 비어 있다 (이 검사의 전제)");
+
+  ok(tn.includes("NAVER_KEY_ID"),
+    "열쇠가 빈 쪽은 '어디에 넣어라'를 말한다 (콘솔 얘기로 헛걸음시키지 않음)");
+  ok(!tk.includes("KAKAO_JS_KEY"),
+    "열쇠가 있는 쪽은 config.js 를 다시 보라고 하지 않는다");
+  ok(tk !== tn, "두 경우의 문구가 서로 다르다");
   await rn.ctx.close();
 }
 

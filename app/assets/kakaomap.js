@@ -113,7 +113,14 @@ export function createMap(elId, opts = {}) {
   const el = document.getElementById(elId);
   if (!el) throw new Error(`지도를 넣을 요소가 없습니다: #${elId}`);
   if (!kakaoReady()) {
-    return stubMap(elId, "카카오 지도 키가 설정되지 않았거나 도메인이 등록되지 않았어요.");
+    /* 왜 못 띄웠는지를 나눠서 말합니다 — 고칠 곳이 다릅니다.
+       (네이버 쪽에서 같은 문구로 헛걸음한 적이 있어 여기도 나눴습니다) */
+    return stubMap(elId, opts.noKey
+      ? "카카오 지도 키를 아직 넣지 않았어요. " +
+        "config.js 의 KAKAO_JS_KEY 에 JavaScript 키를 넣어주세요."
+      : "카카오 지도를 불러오지 못했어요. 카카오 개발자 콘솔에서 " +
+        "① 지금 주소가 JavaScript 키 카드의 도메인에 등록돼 있는지 " +
+        "② 제품 설정 → 카카오맵 사용 설정이 켜져 있는지 확인해주세요.");
   }
 
   const K = window.kakao.maps;
