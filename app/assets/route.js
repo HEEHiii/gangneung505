@@ -266,10 +266,95 @@ function mealWindow(kind, clock, A) {
 /* ============================================================
    메인
    ============================================================ */
+/* ============================================================
+   진짜 주행시간을 받아 행렬에 덮어쓰기
+
+   ★ 왜 이런 모양인가
+
+   네이버 Directions 는 "순서를 정해주는" 기능이 없습니다. 준 순서대로
+   돌 뿐입니다(공식 문서 확인). 그러니 순서는 여전히 우리가 정해야
+   하고, 길찾기가 해줄 수 있는 건 "그 순서의 진짜 시간" 입니다.
+
+   그래서 두 번 짭니다.
+     ① 추정으로 한 번 짜서 하루마다 어떤 순서로 도는지 정합니다
+     ② 그 순서를 길찾기에 물어 진짜 시간을 받습니다
+     ③ 받은 값만 행렬에 덮어쓰고 다시 짭니다
+
+   ③에서 순서가 조금 바뀔 수도 있습니다. 그게 더 나은 겁니다 —
+   추정이 틀렸던 구간이 드러난 것이니까요.
+
+   잰 적 없는 칸은 추정값 그대로 둡니다. 전부 재려면 N² 번을
+   불러야 하는데, 하루 4곳이면 한 번으로 끝낼 수 있는 일을
+   열여섯 번 부르는 셈입니다.
+   ============================================================ */
+/* ============================================================
+   하루 전체 시간을 받아, 그 날 구간들에 비례로 나눠 담기
+
+   ★ 왜 이렇게 하나
+
+   네이버 Directions 는 **하루 전체 시간만** 줍니다. 지점 사이
+   시간은 안 줍니다 — 응답의 section 은 "도로 이름 기준 주요 도로"
+   라서 duration 자체가 없습니다(공식 문서 확인. 처음에 이걸
+   구간별 시간으로 잘못 읽을 뻔했습니다).
+
+   구간마다 진짜 시간을 받으려면 구간마다 따로 불러야 합니다.
+   하루 5구간이면 호출이 5배인데, Directions 는 부를 때마다
+   돈이 나갑니다. 그래서 하루 한 번만 묻습니다.
+
+   받은 전체 시간을 추정 구간들의 비율대로 나눠 담으면,
+     · 하루 총 이동시간은 **정확**해지고
+     · 각 칸의 시각도 그에 맞게 밀립니다
+   잃는 것은 "구간별 정확도" 인데, 어차피 Directions 가 순서를
+   정해주지 않으므로 순서 결정에는 영향이 없습니다.
+
+   ★ 추정 합이 0 이면 나눌 수가 없습니다 — 그대로 둡니다.
+     (같은 자리만 있는 하루 같은 경우)
+   ============================================================ */
+export function scaleLegs(M, dayLegs, realTotalSec) {
+  const seq = Array.isArray(dayLegs) ? dayLegs : [];
+  if (seq.length < 2 || !Number.isFinite(realTotalSec) || realTotalSec <= 0) return [];
+
+  let est = 0;
+  const pairs = [];
+  for (let i = 0; i < seq.length - 1; i++) {
+    const from = seq[i], to = seq[i + 1];
+    const sec = M[from] && M[from][to];
+    if (!Number.isFinite(sec)) return [];       // 행렬이 안 맞으면 손대지 않습니다
+    pairs.push({ from, to, sec });
+    est += sec;
+  }
+  if (est <= 0) return [];
+
+  const k = realTotalSec / est;
+  return pairs.map((p) => ({ from: p.from, to: p.to, sec: p.sec * k }));
+}
+
+
+export function patchMatrix(M, legs) {
+  const out = M.map((row) => row.slice());
+  for (const leg of legs || []) {
+    const { from, to, sec } = leg || {};
+    if (!Number.isFinite(sec) || sec <= 0) continue;
+    if (!out[from] || out[from][to] === undefined) continue;
+    out[from][to] = sec;
+    /* 길찾기는 한쪽 방향만 재 줍니다. 반대 방향은 보통 비슷하지만
+       일방통행이면 다릅니다. 그래도 추정값보다는 가까우므로
+       같이 덮되, 되돌아오는 구간을 따로 쟀으면 그게 이깁니다
+       (뒤에 오는 leg 가 덮어씁니다). */
+    if (out[to] && out[to][from] !== undefined) out[to][from] = sec;
+  }
+  return out;
+}
+
+
 export function buildItinerary({
   days, hub, lodging, places = [],
   transport = DEFAULT_TRANSPORT,
   anchors = {}, options = {},
+  /* ★ 시간 행렬을 밖에서 넣을 수 있습니다.
+     없으면 지금까지처럼 추정으로 만듭니다. 넣으면 estimated 가
+     false 로 나가고, 화면이 "실제 교통 반영" 이라고 적습니다. */
+  matrix = null,
 } = {}) {
   const A = { ...ANCHORS, ...anchors };
   /* ★ 하루 장소 수의 기본값은 수단이 정합니다. 그래도 부르는 쪽이
@@ -295,7 +380,12 @@ export function buildItinerary({
   const L = lodging ? { ...lodging, kind: "lodging" } : H;
 
   const pts = [H, L, ...places];
-  const M = durationMatrix(pts, transport);
+  /* 밖에서 준 행렬이 크기가 맞을 때만 씁니다. 장소가 그 사이에
+     바뀌었으면(친구가 하나 더 넣었다든가) 크기가 안 맞는데,
+     그걸 그냥 쓰면 엉뚱한 곳의 시간이 붙습니다. */
+  const fits = Array.isArray(matrix) && matrix.length === pts.length
+            && matrix.every((r) => Array.isArray(r) && r.length === pts.length);
+  const M = fits ? matrix : durationMatrix(pts, transport);
 
   /* ★ 걸어서 가기엔 먼 구간이 있으면 말려줍니다.
 
@@ -454,7 +544,24 @@ export function buildItinerary({
   return {
     itinerary,
     totalMin: Math.round(moveSec / 60),
-    estimated: true,          // 실제 주행시간이 아니라 추정입니다 (화면에 표시)
+
+    /* 실제 주행시간인가, 추정인가 — 화면이 이걸로 배지를 바꿉니다.
+       ★ 어떤 숫자는 진짜고 어떤 건 짐작인데 구분이 안 되면,
+         사용자는 둘 다 안 믿게 됩니다. */
+    estimated: !fits,
+
+    /* ---- 길찾기에 물어보려면 필요한 것 ----
+       pts   : 지나는 지점들 (좌표와 이름)
+       legs  : 하루마다 [출발, 장소…, 끝] 의 pts 번호
+       이 둘이면 "하루 경로"를 그대로 Directions 에 넘길 수 있고,
+       받아온 시간을 patchMatrix 로 되돌려 넣을 수 있습니다. */
+    pts: pts.map((p) => ({ name: p.name, lat: p.lat, lng: p.lng, kind: p.kind })),
+    legs: Array.from({ length: D }, (_, d) => {
+      const seg = split.days[d] || [];
+      if (!seg.length) return [];
+      return [ends[d].from, ...seg, ends[d].to];
+    }),
+
     warnings,
   };
 }

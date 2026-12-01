@@ -24,7 +24,8 @@ import { searchByKeyword, searchByAddress, looksLikeAddress,
 import { createStore, peekRoom, resumeRoom, setRoomPassword, deleteRoom } from "./store.js";
 import { currentUser } from "./auth.js";
 import { settle } from "./settle.js";
-import { buildItinerary, enumerateDays, TRANSPORT } from "./route.js";
+import { buildItinerary, enumerateDays, TRANSPORT,
+         durationMatrix, scaleLegs, patchMatrix } from "./route.js";
 import { prepare, prettyBytes, canResize } from "./photo.js";
 import { slugFromUrl, getToken, setToken, clearToken, rememberRoom,
          getNick, setNick } from "./session.js";
@@ -1757,13 +1758,55 @@ async function onBuildPlan() {
       }
     }
 
-    const built = buildItinerary({
-      days: planDays(),
-      hub,
-      lodging,
-      places,
-      transport,
-    });
+    const days = planDays();
+    const args = { days, hub, lodging, places, transport };
+
+    /* ---- 1차: 추정으로 짜서 "어떤 순서로 돌지" 를 정합니다 ---- */
+    let built = buildItinerary(args);
+
+    /* ---- 2차: 그 순서의 진짜 주행시간을 물어 다시 짭니다 ----
+
+       ★ 자차일 때만입니다. 대중교통·도보는 API 가 아예 없습니다
+         (네이버는 앱을 띄우는 주소 방식만 줍니다). 그래서 사장님
+         여행의 절반은 지금처럼 추정으로 남습니다.
+
+       ★ 순서를 다시 정해주는 게 아닙니다. Directions 는 준 순서대로
+         돌 뿐이라, 우리가 정한 순서의 "진짜 시간" 만 받습니다.
+         그걸로 다시 짜면 시각이 맞게 밀리고, 가끔 순서가 조금
+         바뀌기도 합니다 — 추정이 틀렸던 구간이 드러난 것이라
+         그쪽이 맞습니다.
+
+       ★ 실패해도 그냥 넘어갑니다. 1차 결과가 이미 쓸 만하니,
+         길찾기가 안 된다고 일정을 못 짜게 할 이유가 없습니다. */
+    let road = null;
+    if (transport === "car" && store && typeof store.naverRoute === "function") {
+      try {
+        const ask = built.legs.map((seq) => ({
+          points: seq.map((i) => ({ lat: built.pts[i].lat, lng: built.pts[i].lng })),
+        }));
+        const got = await store.naverRoute(ask);
+        if (got && Array.isArray(got.days)) {
+          /* 받은 날짜마다 그 날 구간들을 비례로 늘리거나 줄입니다 */
+          let M = durationMatrix(built.pts, transport);
+          let any = false;
+          const sum = { meters: 0, fuel: 0, toll: 0 };
+          got.days.forEach((day, d) => {
+            if (!day || !day.totalSec) return;
+            const patch = scaleLegs(M, built.legs[d], day.totalSec);
+            if (!patch.length) return;
+            M = patchMatrix(M, patch);
+            any = true;
+            sum.meters += day.meters || 0;
+            sum.fuel += day.fuel || 0;
+            sum.toll += day.toll || 0;
+          });
+          if (any) {
+            built = buildItinerary({ ...args, matrix: M });
+            road = sum;
+          }
+        }
+      } catch (_) { /* 추정 그대로 갑니다 */ }
+    }
 
     const r = await store.itinerarySave(
       built.itinerary.map((d, i) => ({ day_index: i, date: d.date, label: d.label, slots: d.slots }))
@@ -1778,9 +1821,22 @@ async function onBuildPlan() {
     /* ★ 어느 수단으로 짠 건지 적어둡니다. 저장되는 것은 시각뿐이라,
        이 말이 없으면 나중에 보는 사람은 그 시각이 뭘 타고 간 기준인지
        알 수 없습니다. */
-    notes.push(
-      `${TRANSPORT[transport].label} 기준 · 이동시간 약 ${built.totalMin}분 ` +
-      "(실제 길찾기가 아니라 거리로 센 어림이라 다를 수 있어요)");
+    /* ★ 어떤 숫자는 진짜고 어떤 건 짐작인데 구분이 안 되면
+         사용자는 둘 다 안 믿게 됩니다. 어느 쪽인지 꼭 적습니다. */
+    if (built.estimated) {
+      notes.push(
+        `${TRANSPORT[transport].label} 기준 · 이동시간 약 ${built.totalMin}분 ` +
+        "(실제 길찾기가 아니라 거리로 센 어림이라 다를 수 있어요)");
+    } else {
+      const extra = [];
+      if (road && road.meters) extra.push(`${(road.meters / 1000).toFixed(0)}km`);
+      if (road && road.fuel) extra.push(`유류비 약 ${road.fuel.toLocaleString()}원`);
+      if (road && road.toll) extra.push(`통행료 ${road.toll.toLocaleString()}원`);
+      notes.push(
+        `${TRANSPORT[transport].label} 기준 · 이동시간 ${built.totalMin}분 ` +
+        "(네이버 길찾기의 실시간 교통 반영)" +
+        (extra.length ? ` · ${extra.join(" · ")}` : ""));
+    }
     if (built.warnings.length) notes.push(built.warnings.join(" · "));
     $("#plan-note").textContent = notes.join(" ");
   } catch (e) {

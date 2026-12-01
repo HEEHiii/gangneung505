@@ -58,6 +58,7 @@ async function open(query, stub) {
     ready: window.__p.mapReady(),
     search: window.__p.searchReady(),
     hasKey: !!window.__p.mapKey(),
+    hasSearchFn: !!window.__p.searchFn(),
   }));
 
   await page.evaluate((L) => {
@@ -127,13 +128,20 @@ async function open(query, stub) {
   eq(r.level, 8, "level 8 → zoom 11 → 다시 level 8 (바깥은 카카오 기준으로 말한다)");
   eq(r.offNote, 0, "안내판이 없음");
 
-  /* ★ 여기가 이번 전환의 유일한 기능 손실입니다.
-     네이버 지도 SDK 에는 상호명 검색이 없습니다 — Service 에
+  /* ★ 네이버 지도 SDK 에는 상호명 검색이 없습니다 — Service 에
      geocode / reverseGeocode 뿐입니다(공식 문서 확인). 그래서
-     ④단계(지역 검색 Edge Function)를 올릴 때까지 쉽니다.
-     "쉰다"를 코드가 정직하게 말하는지 확인합니다 — 안 그러면
-     검색창이 조용히 아무 일도 안 하는 화면이 됩니다. */
-  ok(!r.search, "네이버에서는 이름 검색이 아직 안 된다고 정직하게 답한다");
+     검색은 지도가 아니라 지역 검색 Edge Function 이 합니다.
+
+     ★ "지금 켜져 있나" 를 단정하지 않습니다.
+       처음에는 "네이버면 검색은 꺼져 있다" 로 적었는데, 사장님이
+       검색 함수를 올리시자 깨졌습니다. 설정 상태에 매달린 검사는
+       쓸모가 없습니다 — 지금 설정을 읽어서, **그 설정과 코드의
+       대답이 맞는지**만 봅니다.
+
+     지키려는 성질: 검색이 안 되는 상태면 코드가 안 된다고 정직하게
+     말해야 합니다. 조용히 아무 일도 안 하는 화면이 제일 나쁩니다. */
+  eq(r.search, r.hasSearchFn,
+    "네이버 검색은 지역 검색 함수가 있을 때만 켜진다고 답한다");
   eq(r.errors.length, 0, `콘솔 에러 없음  (${r.errors.slice(0, 2).join(" / ")})`);
   await r.ctx.close();
 }

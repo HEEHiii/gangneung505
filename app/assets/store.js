@@ -18,6 +18,7 @@
 
 import { rpc, RpcError, getClient } from "./supa.js";
 import { hasBackend, SUPABASE_URL, SUPABASE_ANON_KEY, RESOLVE_FN, NAVER_SEARCH_FN,
+         NAVER_ROUTE_FN,
          PHOTO_FN } from "./config.js";
 import { voterKey, newId } from "./session.js";
 
@@ -263,6 +264,11 @@ export function createStore(slug) {
      덤으로 죽습니다 (원인도 서로 다릅니다). */
   let searchOff = false;
   let lastSearchNote = "";
+
+  /* 길찾기도 통을 따로. 세 기능이 서로를 꺼뜨리면 안 됩니다 —
+     원인도 다르고 고치는 곳도 다릅니다. */
+  let routeOff = false;
+  let lastRouteNote = "";
 
   /* 사진 보관함이 연결돼 있는지. null = 아직 안 물어봄 */
   let galleryReady = null;
@@ -790,6 +796,66 @@ export function createStore(slug) {
           ? "검색이 너무 오래 걸려요"
           : "장소 검색 서버에 닿지 못했어요 "
             + `(${NAVER_SEARCH_FN} 의 Verify JWT 를 끄거나 함수 이름을 확인해주세요)`;
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+
+    /* ---------- 길찾기 (일정 탭의 진짜 이동시간) ----------
+       ★ 실패해도 일정은 나옵니다 — 추정으로 돌아갈 뿐입니다.
+         그래서 여기서는 조용히 null 을 돌려주고, 왜 안 됐는지는
+         searchNote 와 같은 방식으로 따로 들고 있습니다. */
+    get routeNote() { return lastRouteNote; },
+
+    async naverRoute(days, opts = {}) {
+      if (!online || routeOff || !NAVER_ROUTE_FN) return null;
+      if (!Array.isArray(days) || !days.length) return null;
+      const token = need();
+      lastRouteNote = "";
+      const ctl = new AbortController();
+      /* 날짜 수만큼 동시에 물어보므로 조금 넉넉하게 */
+      const timer = setTimeout(() => ctl.abort(), 15000);
+      try {
+        const res = await fetch(`${SUPABASE_URL}/functions/v1/${NAVER_ROUTE_FN}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            apikey: SUPABASE_ANON_KEY,
+            authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          },
+          body: JSON.stringify({ token, days, option: opts.option || "traoptimal" }),
+          signal: ctl.signal,
+        });
+
+        if (res.status === 404) {
+          routeOff = true;
+          lastRouteNote = `길찾기 함수 "${NAVER_ROUTE_FN}" 를 찾지 못했어요`;
+          return null;
+        }
+        if (res.status === 401) {
+          routeOff = true;
+          lastRouteNote = `길찾기가 막혀 있어요 (${NAVER_ROUTE_FN} 의 Verify JWT 를 꺼주세요)`;
+          return null;
+        }
+
+        const got = await res.json().catch(() => null);
+        if (got && got.code === "nokey") {
+          routeOff = true;
+          lastRouteNote = got.message || "길찾기 열쇠가 서버에 없어요";
+          return null;
+        }
+        if (got && got.ok && Array.isArray(got.days)) return got;
+
+        /* 403(토큰·횟수) 과 502(네이버 한도) 는 상황이 바뀔 수
+           있으므로 끄지 않습니다. */
+        lastRouteNote = (got && got.message) || `길찾기를 하지 못했어요 (${res.status})`;
+        return null;
+      } catch (e) {
+        routeOff = true;
+        lastRouteNote = (e && e.name === "AbortError")
+          ? "길찾기가 너무 오래 걸려요"
+          : "길찾기 서버에 닿지 못했어요";
         return null;
       } finally {
         clearTimeout(timer);

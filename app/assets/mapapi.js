@@ -102,6 +102,13 @@ export function createMap(elId, opts = {}) {
    그대로 되므로 장소를 못 넣는 것은 아닙니다.
    화면 문구는 room.js 가 이 값을 보고 바꿉니다.
    ------------------------------------------------------------ */
+/* 지금 설정된 지역 검색 함수 이름 (없으면 빈 문자열).
+   검사가 "설정과 코드의 대답이 맞는지" 를 보려면 설정도 볼 수
+   있어야 합니다 — 검사가 값을 짐작하면 설정이 바뀔 때마다 깨집니다. */
+export function searchFn() {
+  return mapProvider() === "naver" ? (NAVER_SEARCH_FN || "") : (KAKAO_JS_KEY ? "kakao" : "");
+}
+
 export function searchReady() {
   if (mapProvider() === "kakao") return kakao.kakaoReady();
 

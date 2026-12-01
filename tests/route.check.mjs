@@ -389,6 +389,152 @@ console.log("── 이동 수단");
     `   모여 있으면 그 말은 안 한다  (가장 먼 곳도 ${WALK_FAR_KM}km 안)`);
 }
 
+/* ============================================================
+   진짜 주행시간 받아 넣기
+
+   ★ 네이버 Directions 는 순서를 정해주지 않습니다 — 준 순서대로
+     돌 뿐입니다. 그래서 순서는 추정으로 정하고, 그 순서의 진짜
+     시간만 받아 다시 짭니다. 여기서 보는 것:
+
+       ① 길찾기에 넘길 재료(pts, legs)가 제대로 나오는가
+       ② 받은 시간이 실제로 반영되는가
+       ③ "진짜냐 추정이냐"를 정직하게 말하는가
+   ============================================================ */
+console.log("── 진짜 주행시간 받아 넣기");
+{
+  const days = enumerateDays("2027-01-23", "2027-01-24");
+  const base = buildItinerary({ days, hub: HUB, lodging: LODGING, places: PLACES });
+
+  /* ---- ① 길찾기에 넘길 재료 ---- */
+  ok(base.estimated === true, "행렬을 안 주면 추정이라고 말한다");
+  ok(Array.isArray(base.pts) && base.pts.length === PLACES.length + 2,
+    `pts 가 출발·숙소·장소를 다 담는다  (${base.pts && base.pts.length}개)`);
+  ok(base.pts.every((p) => typeof p.lat === "number" && typeof p.lng === "number"),
+    "pts 에 좌표가 다 있다 (길찾기에 바로 넘길 수 있다)");
+  eq(base.legs.length, days.length, "legs 가 날짜 수만큼 나온다");
+
+  /* 하루 경로는 [출발, 장소…, 끝] 이어야 합니다 */
+  const day0 = base.legs[0];
+  ok(day0.length >= 3, `첫날 경로에 출발·장소·끝이 들어 있다  (${day0.length}개 지점)`);
+  const slotIds0 = placeSlots(base.itinerary[0]).map((s) => s.placeId);
+  const legIds0 = day0.slice(1, -1).map((i) => PLACES[i - 2] && PLACES[i - 2].id);
+  eq(legIds0, slotIds0, "★ legs 의 가운데가 그날 실제로 도는 순서와 같다");
+
+  /* ---- ② 받은 시간이 반영되는가 ---- */
+  const { patchMatrix, durationMatrix } = await import("../app/assets/route.js");
+  const pts = base.pts;
+  const M0 = durationMatrix(pts, "car");
+
+  /* 첫날 첫 구간을 "실제로는 훨씬 오래 걸렸다"고 해봅니다 */
+  const [from, to] = [day0[0], day0[1]];
+  const before = M0[from][to];
+  const M1 = patchMatrix(M0, [{ from, to, sec: before + 40 * 60 }]);
+
+  ok(M1[from][to] === before + 40 * 60, "덮어쓴 칸이 바뀐다");
+  ok(M0[from][to] === before, "★ 원래 행렬은 안 건드린다 (사본을 만든다)");
+  ok(M1[to][from] === before + 40 * 60, "반대 방향도 같이 덮는다");
+
+  /* 잰 적 없는 칸은 그대로여야 합니다 */
+  const other = day0[day0.length - 1];
+  ok(M1[to][other] === M0[to][other], "안 잰 칸은 추정값 그대로");
+
+  const real = buildItinerary({
+    days, hub: HUB, lodging: LODGING, places: PLACES, matrix: M1,
+  });
+  ok(real.estimated === false, "★ 행렬을 주면 '추정 아님'이라고 말한다");
+  ok(real.totalMin > base.totalMin,
+    `40분 더 걸린다고 하면 총 이동시간이 늘어난다  (${base.totalMin}분 → ${real.totalMin}분)`);
+
+  /* ★ 숫자만 바뀌는 게 아니라 **순서도 다시 짭니다.**
+
+     위에서 한 구간에 40분을 얹었는데 총합은 5분만 늘었습니다.
+     최적화기가 비싸진 구간을 피해 돌아간 것입니다 — 이게 두 번
+     짜는 진짜 이유입니다. 숫자만 갈아끼울 거면 다시 짤 필요가
+     없습니다.
+
+     그래서 "늘었다" 만 보면 안 됩니다. 40분을 통째로 뒤집어쓰지
+     않았다는 것까지 봐야 다시 짰다는 증거가 됩니다. */
+  ok(real.totalMin < base.totalMin + 40,
+    `★ 비싸진 구간을 피해 순서를 다시 짠다 (40분을 그대로 뒤집어쓰지 않음: ` +
+    `+${real.totalMin - base.totalMin}분)`);
+
+  const orderBefore = placeSlots(base.itinerary[0]).map((s) => s.placeId).join(",");
+  const orderAfter = placeSlots(real.itinerary[0]).map((s) => s.placeId).join(",");
+  console.log(`         첫날 순서  ${orderBefore}  →  ${orderAfter}`);
+
+  /* ---- ③ 크기가 안 맞는 행렬은 무시 ----
+     친구가 그 사이에 장소를 하나 더 넣으면 크기가 어긋납니다.
+     그대로 쓰면 엉뚱한 곳의 시간이 붙습니다. */
+  const tooSmall = buildItinerary({
+    days, hub: HUB, lodging: LODGING, places: PLACES,
+    matrix: [[0, 1], [1, 0]],
+  });
+  ok(tooSmall.estimated === true,
+    "★ 크기가 안 맞는 행렬은 쓰지 않고 추정으로 되돌아간다");
+  ok(tooSmall.itinerary.length === days.length, "그래도 일정은 제대로 나온다");
+
+  /* ---- 이상한 값은 흘려보냅니다 ---- */
+  const M2 = patchMatrix(M0, [
+    { from: 0, to: 1, sec: 0 },          // 0초짜리 구간은 없습니다
+    { from: 0, to: 1, sec: -5 },         // 음수도
+    { from: 0, to: 1, sec: NaN },        // 숫자가 아닌 것도
+    { from: 999, to: 1, sec: 600 },      // 없는 번호도
+    null,
+  ]);
+  eq(M2[0][1], M0[0][1], "0·음수·NaN·없는 번호는 무시한다");
+  ok(patchMatrix(M0, null)[0][1] === M0[0][1], "legs 가 없어도 안 터진다");
+
+  /* ---- 하루 전체 시간을 비례로 나눠 담기 ----
+     ★ Directions 는 하루 전체 시간만 줍니다. 지점 사이 시간은
+       안 줍니다 (section 은 도로 이름 기준이라 duration 이 없습니다).
+       그래서 전체를 받아 추정 비율대로 나눕니다. */
+  const { scaleLegs } = await import("../app/assets/route.js");
+  {
+    const seq = base.legs[0];
+    const estTotal = seq.slice(0, -1)
+      .reduce((s, f, i) => s + M0[f][seq[i + 1]], 0);
+
+    /* 실제로는 추정의 1.5배 걸렸다고 해봅니다 */
+    const want = estTotal * 1.5;
+    const patches = scaleLegs(M0, seq, want);
+
+    eq(patches.length, seq.length - 1, "구간 수만큼 나온다");
+    const sum = patches.reduce((s, p) => s + p.sec, 0);
+    ok(Math.abs(sum - want) < 1,
+      `★ 나눠 담은 합이 받은 전체 시간과 같다  (${Math.round(sum)}초 vs ${Math.round(want)}초)`);
+
+    /* 비율이 지켜져야 합니다 — 긴 구간이 더 많이 늘어나야죠 */
+    const ratios = patches.map((p) => p.sec / M0[p.from][p.to]);
+    ok(Math.max(...ratios) - Math.min(...ratios) < 1e-9,
+      `모든 구간이 같은 비율로 늘어난다  (×${ratios[0].toFixed(2)})`);
+
+    /* 그 패치를 넣고 다시 짜면 하루 이동시간이 실제로 늘어야 합니다 */
+    const scaled = buildItinerary({
+      days, hub: HUB, lodging: LODGING, places: PLACES,
+      matrix: patchMatrix(M0, patches),
+    });
+    ok(scaled.totalMin > base.totalMin,
+      `1.5배 걸렸다고 하면 총 이동시간이 늘어난다  (${base.totalMin}분 → ${scaled.totalMin}분)`);
+    ok(scaled.estimated === false, "추정이 아니라고 말한다");
+
+    /* ---- 못 쓰는 입력은 조용히 비웁니다 ---- */
+    eq(scaleLegs(M0, seq, 0), [], "전체 시간이 0 이면 손대지 않는다");
+    eq(scaleLegs(M0, seq, -10), [], "음수도");
+    eq(scaleLegs(M0, seq, NaN), [], "숫자가 아닌 것도");
+    eq(scaleLegs(M0, [], 600), [], "경로가 비면 빈 목록");
+    eq(scaleLegs(M0, [1], 600), [], "지점이 하나뿐이면 구간이 없다");
+    eq(scaleLegs(M0, [0, 999], 600), [], "행렬에 없는 번호면 손대지 않는다");
+    eq(scaleLegs(M0, null, 600), [], "경로가 없어도 안 터진다");
+  }
+
+  /* ---- 빈 날은 빈 경로 ---- */
+  const oneDay = buildItinerary({
+    days: enumerateDays("2027-01-23", "2027-01-23"),
+    hub: HUB, lodging: LODGING, places: [],
+  });
+  eq(oneDay.legs, [[]], "장소가 없는 날은 길찾기에 물어볼 것도 없다");
+}
+
 console.log("");
 if (fails === 0) console.log("전부 통과");
 else { console.log(`실패 ${fails}건`); process.exit(1); }
