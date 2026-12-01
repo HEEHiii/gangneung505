@@ -367,11 +367,45 @@ async function loadSeeded() {
 /* ============================================================
    6. 숙소 탭
    ============================================================ */
+/* ============================================================
+   지도 SDK 는 한 번만 불러오고, 지도를 만드는 쪽은 모두 이걸 기다립니다
+
+   ★ 왜 이게 필요한가 (실제로 터진 버그입니다)
+
+   전에는 숙소 탭에서만 SDK 를 기다렸습니다.
+
+       initStay();                                   // async 인데 안 기다림
+       showTab((location.hash || "#stay")...);       // 바로 다음 줄
+
+   그래서 주소 끝에 #food 가 붙어 있으면(브라우저가 지난번 탭을
+   주소에 남깁니다) 맛집 탭이 SDK 가 도착하기 **전에** 지도를
+   만들려 하고, "지도를 띄울 수 없어요" 안내판이 떴습니다.
+
+   카카오일 때는 티가 안 났습니다 — #stay 로 들어오는 게 보통이고,
+   맛집 탭은 한참 뒤에 눌러서 그때는 이미 와 있었으니까요.
+   네이버로 바꾸니 처음 쓰는 주소라 캐시가 없어 더 느리고,
+   그 틈이 벌어져서 바로 걸렸습니다.
+
+   고치는 방법은 "한 번만 부르고 같은 약속을 모두가 기다리기"
+   입니다. 두 번 부르지 않고(loadMapSdk 자체도 memo 하지만 여기서
+   한 번 더 모읍니다), 어느 탭으로 들어와도 같게 동작합니다.
+   ============================================================ */
+let mapSdk = null;
+
+function sdkReady() {
+  if (!mapSdk) {
+    mapSdk = hasMap()
+      ? Promise.resolve(loadMapSdk()).catch(() => false)
+      : Promise.resolve(false);
+  }
+  return mapSdk;
+}
+
 async function initStay() {
   if (inited.stay) return;
   inited.stay = true;
 
-  if (hasMap()) { try { await loadMapSdk(); } catch (_) {} }
+  await sdkReady();
   await loadSeeded();
 
   maps.stay = createMap("map-stay", { center: room.center, level: room.map_level });
@@ -456,6 +490,10 @@ function renderLodgings() {
 async function initFood() {
   if (inited.food) return;
   inited.food = true;
+
+  /* ★ 숙소 탭이 먼저 불렀을 거라고 믿지 않습니다.
+     주소에 #food 가 붙어 있으면 이쪽이 먼저 돕니다. */
+  await sdkReady();
 
   maps.food = createMap("map-food", { center: room.center, level: room.map_level });
 
