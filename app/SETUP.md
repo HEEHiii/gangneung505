@@ -366,15 +366,34 @@ NCP Console → **Services → AI·NAVER API → NAVER API HUB** → 이용 신�
 
 ### ④ 비밀 넣기
 
-Supabase → **Edge Functions → Secrets** 에 두 줄:
+Supabase → **Edge Functions → Secrets**.
 
-```
-NAVER_SEARCH_ID       = (API HUB Client ID)
-NAVER_SEARCH_SECRET   = (API HUB Client Secret)
-```
+**`Name` 과 `Value` 는 따로 된 칸이고, 두 개를 따로 만듭니다.**
+
+하나 적고 **Add another** 를 누르면 칸이 하나 더 생깁니다.
+
+| | Name | Value |
+|---|---|---|
+| 첫 번째 | `NAVER_SEARCH_ID` | API HUB 의 **Client ID 값만** |
+| 두 번째 | `NAVER_SEARCH_SECRET` | API HUB 의 **Client Secret 값만** |
+
+→ **Save**
+
+> ⚠️ **`Value` 칸에 이름이나 `=` 를 같이 넣지 마세요.**
+>
+> ```
+> ✗ NAVER_SEARCH_ID = abc123      ← 이 줄 전체가 값이 돼버립니다
+> ✓ abc123                        ← 값만
+> ```
+>
+> 그러면 함수가 네이버에 `NAVER_SEARCH_ID = abc123` 을 열쇠라고 보내서
+> "네이버가 열쇠를 받아주지 않았어요" 가 뜹니다.
 
 > ⚠️ **Secret 은 `config.js` 에 넣지 마세요.** `config.js` 는 누구나 볼 수
 > 있습니다. 여기 Secrets 에만 넣으면 브라우저로 나가지 않습니다.
+
+> 저장하면 값을 다시 볼 수 없습니다. 필요하면 NCP 콘솔의 인증 정보에서
+> 다시 보면 되니, 따로 적어두지 않아도 됩니다.
 
 ### ⑤ `config.js` 에 함수 이름
 
