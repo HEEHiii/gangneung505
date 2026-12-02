@@ -1143,9 +1143,26 @@ console.log("── 주소로 추가 · 예약 링크");
   await page.waitForTimeout(700);
 
   eq(await page.locator("#lodging-list .card").count(), 1, "주소만으로 숙소가 추가된다");
-  const link = await page.locator("#lodging-list .card .btn-link").first().getAttribute("href");
-  eq(link, "https://www.airbnb.co.kr/rooms/12345678",
-    "★ 보러가기가 내가 적은 예약 링크로 간다 (카카오맵이 아니라)");
+  /* ★ 버튼이 둘로 나뉘었습니다 (2026-12-02).
+     전에는 저장된 url 하나만 "보러가기" 로 열었는데, 그 값이 넣은
+     방법마다 달라서 ① 지도를 바꿔도 옛 장소는 옛 지도로 가고
+     ② 네이버로 넣은 가게에 홈페이지가 없으면 버튼이 사라졌습니다.
+     이제 "지도에서 보기" 는 늘 있고(이름으로 그때그때 만듭니다),
+     예약·홈페이지는 저장된 주소가 지도가 아닐 때만 따로 붙습니다. */
+  const hrefs = await page.locator("#lodging-list .card .btn-link").evaluateAll(
+    (as) => as.map((a) => a.getAttribute("href")));
+  const texts = await page.locator("#lodging-list .card .btn-link").allTextContents();
+
+  eq(hrefs.length, 2, "버튼이 둘 — 지도에서 보기 + 예약");
+  ok(texts.join(",").includes("지도에서 보기"), "지도 버튼이 있다");
+  ok(/map\.(kakao|naver)\.com/.test(hrefs[0]),
+    `첫 버튼은 지금 쓰는 지도로 간다  (${hrefs[0]})`);
+  ok(hrefs[0].includes(encodeURIComponent("오붓한강릉")),
+    "지도 버튼이 그 숙소 이름으로 찾는다");
+
+  eq(hrefs[1], "https://www.airbnb.co.kr/rooms/12345678",
+    "★ 예약 버튼이 내가 적은 예약 링크로 간다");
+  ok(texts.join(",").includes("예약"), "숙소라서 '예약'이라고 적힌다");
 
   /* 좌표가 제대로 들어갔는지 — 지도에 떠야 의미가 있습니다 */
   await page.locator("#lodging-list .card .card-name").first().click();
@@ -1300,8 +1317,11 @@ console.log("── 에어비앤비 링크");
   eq(await page.locator("#lodging-list .card").count(), 1, "지도에서 찍어 추가된다");
   ok((await page.locator("#lodging-list").textContent()).includes("대략 위치"),
     "대략 위치라고 솔직하게 표시한다");
-  eq(await page.locator("#lodging-list .btn-link").first().getAttribute("href"), AIR,
-    "★ 보러가기가 에어비앤비 예약 페이지로 간다");
+  const air = await page.locator("#lodging-list .btn-link").evaluateAll(
+    (as) => as.map((a) => a.getAttribute("href")));
+  ok(air.includes(AIR), "★ 예약 버튼이 에어비앤비 예약 페이지로 간다");
+  ok(air.some((h) => /map\.(kakao|naver)\.com/.test(h)),
+    "지도에서 보기 버튼도 같이 있다 (지도를 바꿔도 따라옵니다)");
 
   eq(errors.length, 0, `콘솔 오류 없음${errors.length ? " — " + errors[0] : ""}`);
   await ctx.close();
@@ -1852,6 +1872,64 @@ console.log("── 방장은 친구 것도 지울 수 있다");
 
   eq(a.errors.length, 0, `콘솔 오류 없음${a.errors.length ? " — " + a.errors[0] : ""}`);
   await a.ctx.close();
+}
+
+/* ============================================================
+   홈페이지가 없는 장소도 "지도에서 보기" 가 있는가
+
+   ★ 사장님 질문에서 나온 검사입니다 (2026-12-02).
+     "네이버로 검색해서 추가할 때 가게 홈페이지로 간다는 게 무슨
+      말이야? 만약에 가게 홈페이지가 없으면?"
+
+     네이버 지역 검색의 link 는 가게 홈페이지이고, 없으면 빈 값입니다
+     (telephone 처럼 "값을 주지 않는 항목"). 전에는 url 이 비면
+     버튼이 통째로 사라졌습니다. 장소 id 도 없어서 네이버 지도
+     상세 페이지를 만들 수도 없습니다.
+
+     그래서 "지도에서 보기" 는 저장된 값을 쓰지 않고 이름으로
+     그때그때 만듭니다. 이 검사가 그걸 지킵니다.
+
+   ★ 가짜 카카오 검색 결과에는 place_url 이 없어서, 그걸로 추가한
+     장소가 정확히 "홈페이지 없는 장소" 입니다. 일부러 맞춘 게
+     아니라 원래 그랬습니다.
+   ============================================================ */
+{
+  console.log("── 홈페이지가 없는 장소");
+  const { ctx, page, errors } = await fresh({ config: { KAKAO_JS_KEY: "0".repeat(32) } });
+  await openRoom(page, await makeRoom(page));
+  await enter(page);
+
+  await page.click("#adder-stay summary");
+  await page.fill("#adder-stay .a-q", "오붓한강릉");
+  await page.click("#adder-stay .a-find");
+  await page.waitForTimeout(600);
+  await page.locator("#adder-stay .a-hits button").first().click();
+  await page.waitForTimeout(700);
+
+  eq(await page.locator("#lodging-list .card").count(), 1, "장소가 추가됐다");
+
+  /* 저장된 url 이 비어 있어야 이 검사가 뜻이 있습니다 */
+  const saved = await page.evaluate(() => {
+    const el = document.querySelector("#lodging-list .card");
+    return el ? el.dataset.id : null;
+  });
+  ok(!!saved, "카드가 그려졌다");
+
+  const btns = await page.locator("#lodging-list .card .btn-link").evaluateAll(
+    (as) => as.map((a) => ({ href: a.getAttribute("href"), text: a.textContent.trim() })));
+
+  eq(btns.length, 1, "★ 홈페이지가 없으면 버튼이 하나 — 지도에서 보기만");
+  ok(btns[0].text.includes("지도에서 보기"),
+    `그 하나가 지도 버튼이다  (${btns[0].text})`);
+  ok(/map\.(kakao|naver)\.com/.test(btns[0].href),
+    `지도로 간다  (${btns[0].href})`);
+  ok(btns[0].href.includes(encodeURIComponent("오붓한강릉")),
+    "그 장소 이름으로 찾는다");
+  ok(!btns.some((b) => b.text.includes("예약") || b.text.includes("홈페이지")),
+    "없는 홈페이지 버튼을 지어내지 않는다");
+
+  eq(errors.length, 0, `콘솔 오류 없음${errors.length ? " — " + errors[0] : ""}`);
+  await ctx.close();
 }
 
 await browser.close();

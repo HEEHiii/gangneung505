@@ -37,6 +37,85 @@ import { mapNaverItems, capNote } from "./naverplaces.js";
      store.js 가 한 번 꽂아줍니다 — 이 파일이 Supabase 를
      직접 알게 하면, 지도 검색과 저장소가 서로 묶여버립니다.
    ============================================================ */
+/* ============================================================
+   "지도에서 보기" 주소 만들기
+
+   ★ 왜 저장된 주소를 그대로 쓰면 안 되나
+
+   카드의 "보러가기" 는 장소를 넣을 때 저장된 url 을 그대로 열었습니다.
+   그런데 그 값이 넣은 방법마다 다릅니다.
+
+     카카오로 검색해 추가  →  place_url     (카카오맵 페이지)
+     네이버로 검색해 추가  →  link          (가게 홈페이지)
+     링크 붙여넣기        →  붙여넣은 주소
+
+   그래서 두 가지가 어긋났습니다.
+     ① 지도를 네이버로 바꿔도 **옛 장소는 카카오맵으로** 갑니다.
+        저장된 값은 안 바뀌니까요.
+     ② 네이버로 넣은 가게에 **홈페이지가 없으면 빈 값**이라
+        보러가기 버튼이 아예 사라집니다. (네이버 지역 검색에는
+        장소 id 가 없어서 상세 페이지 주소를 만들 수도 없습니다)
+
+   그래서 "지도에서 보기" 는 저장된 값을 쓰지 않고 **이름으로
+   그때그때 만듭니다.** 어느 지도를 쓰든 그 지도로 열리고,
+   이미 들어 있던 장소도 저절로 고쳐집니다.
+
+   ★ 주소 형식은 실제로 열어보고 확인했습니다 (2026-12-02)
+       map.naver.com/p/search/{이름}   → 200
+       map.naver.com/v5/search/{이름}  → 302 (옛 형식)
+       m.map.naver.com/search2/...     → 500 (죽음)
+   ============================================================ */
+export function mapSearchUrl(name, hint = "") {
+  /* ★ 이름이 없으면 만들지 않습니다.
+     처음에는 이름과 지역을 합쳐 놓고 "둘 다 비면" 포기했는데,
+     이름이 빈 채로 지역만 있으면 지역이 열립니다 — 장소를 보려고
+     누른 사람에게 강릉 전체를 보여주는 셈입니다. */
+  const who = String(name || "").trim();
+  if (!who) return "";
+
+  const q = [who, String(hint || "").trim()].filter(Boolean).join(" ");
+  const e = encodeURIComponent(q);
+  return useNaver()
+    ? `https://map.naver.com/p/search/${e}`
+    : `https://map.kakao.com/?q=${e}`;
+}
+
+/* 저장된 주소가 "지도 페이지" 인가.
+
+   ★ 지도 링크면 홈페이지 버튼으로 내놓지 않습니다 — "홈페이지"
+     라고 적어두고 지도로 보내면 거짓말입니다. 그리고 그건 이미
+     "지도에서 보기" 가 하는 일이라 버튼만 두 개가 됩니다.
+
+   ★ 호스트를 정규식으로 느슨하게 맞추면 안 됩니다.
+     "map.naver.com.evil.com" 같은 주소가 통과합니다. 그래서
+     URL 로 파싱해 호스트를 정확히 비교합니다. */
+/* 호스트만 봐도 지도인 곳 */
+const MAP_HOSTS = [
+  "map.naver.com", "m.map.naver.com", "place.map.naver.com", "m.place.naver.com",
+  "map.kakao.com", "place.map.kakao.com", "m.map.kakao.com",
+  "maps.google.com", "maps.app.goo.gl",
+];
+
+/* ★ 구글은 호스트만으로 못 가립니다.
+   www.google.com 은 /maps 면 지도고 /search 면 검색입니다.
+   처음에 이걸 위 목록에 같이 넣고 경로 검사를 그 뒤에 뒀더니,
+   목록에서 먼저 걸려 경로 검사가 죽은 코드가 됐습니다 —
+   구글 검색 링크까지 "지도" 로 봤습니다. (검사가 잡아줬습니다) */
+const PATH_HOSTS = { "www.google.com": "/maps" };
+
+export function isMapUrl(raw) {
+  const url = String(raw || "");
+  const h = hostOf(url);
+  if (!h) return false;
+
+  const needPath = PATH_HOSTS[h];
+  if (needPath) {
+    try { return new URL(url).pathname.startsWith(needPath); } catch (_) { return false; }
+  }
+  return MAP_HOSTS.includes(h);
+}
+
+
 let searchProxy = null;
 
 export function setSearchProxy(fn) {

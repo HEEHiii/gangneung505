@@ -20,7 +20,7 @@ import { pickPoints, layoutCard, renderCard, canDraw, totalKm } from "./card.js"
 import { loadMapSdk, createMap, searchReady, mapName } from "./mapapi.js";
 import { searchByKeyword, searchByAddress, looksLikeAddress,
          seedSpots, resolveLink, findHub,
-         setSearchProxy, searchNote } from "./places.js";
+         setSearchProxy, searchNote, mapSearchUrl, isMapUrl } from "./places.js";
 import { createStore, peekRoom, resumeRoom, setRoomPassword, deleteRoom } from "./store.js";
 import { currentUser } from "./auth.js";
 import { settle } from "./settle.js";
@@ -249,6 +249,50 @@ async function refresh(first = false) {
    ============================================================ */
 const canDelete = (mine) => !!mine || !!(room && room.is_owner);
 
+/* ============================================================
+   카드의 바깥 링크 버튼
+
+   ★ 왜 둘로 나눴나 (사장님이 짚어주신 것)
+
+   전에는 저장된 url 하나만 "보러가기" 로 열었습니다. 그런데 그
+   값이 넣은 방법마다 다릅니다 — 카카오로 넣으면 카카오맵 페이지,
+   네이버로 넣으면 가게 홈페이지, 붙여넣으면 그 주소.
+
+   그래서 둘이 어긋났습니다.
+     ① 지도를 네이버로 바꿔도 옛 장소는 카카오맵으로 갔습니다.
+     ② 네이버로 넣은 가게에 홈페이지가 없으면 url 이 빈 값이라
+        버튼이 아예 사라졌습니다. ("가게 홈페이지가 없으면?" —
+        사장님 질문이 정확히 이 구멍이었습니다)
+
+   이제 이렇게 나눕니다.
+     지도에서 보기 : 항상. 저장된 값을 안 쓰고 **이름으로 그때그때
+                     만듭니다.** 어느 지도를 쓰든 그 지도로 열리고,
+                     이미 들어 있던 장소도 저절로 고쳐집니다.
+     홈페이지/예약 : 저장된 주소가 **지도 링크가 아닐 때만**.
+                     붙여넣은 예약 링크는 그대로 살립니다.
+                     지도 링크를 "홈페이지" 라고 적으면 거짓말이고,
+                     그건 이미 왼쪽 버튼이 하는 일입니다.
+   ============================================================ */
+function linkBtns(d) {
+  const out = [];
+
+  /* 지역 이름을 같이 넣어야 동명이점이 덜 섞입니다
+     ("명동교자" 는 전국에 여럿 있습니다) */
+  const map = mapSearchUrl(d.name, room ? room.region_name : "");
+  if (map) {
+    out.push(`<a class="btn-link" href="${esc(map)}" target="_blank" ` +
+             `rel="noopener noreferrer">지도에서 보기 ↗</a>`);
+  }
+
+  if (d.url && !isMapUrl(d.url)) {
+    const label = d.kind === "lodging" ? "예약" : "홈페이지";
+    out.push(`<a class="btn-quiet btn-link" href="${esc(d.url)}" target="_blank" ` +
+             `rel="noopener noreferrer">${label} ↗</a>`);
+  }
+
+  return out.join("");
+}
+
 /* 남의 것을 지울 때는 한 번 더 분명히 묻습니다 */
 const askDelete = (mine, what) =>
   confirm(mine
@@ -464,7 +508,7 @@ function renderLodgings() {
           ${d.note ? `<div class="card-note">${esc(d.note)}</div>` : ""}
           ${dists ? `<div class="dists">${dists}</div>` : ""}
           <div class="card-actions">
-            ${d.url ? `<a class="btn-link" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">보러가기 ↗</a>` : ""}
+            ${linkBtns(d)}
             <button class="btn-vote" type="button" data-vote="${esc(d.id)}"
                     aria-label="투표하기" aria-pressed="false"${state.loaded ? "" : " disabled"}>
               <svg class="heart" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.5-9A5.3 5.3 0 0 1 12 6.6 5.3 5.3 0 0 1 21.5 12c-2 4.4-9.5 9-9.5 9z"></path></svg><span class="vote-count" data-count="${esc(d.id)}">0</span>
@@ -541,7 +585,7 @@ function renderFood() {
             ${d.address ? `<div class="card-meta">${esc(d.address)}</div>` : ""}
             ${d.note ? `<div class="card-note">${esc(d.note)}</div>` : ""}
             <div class="card-actions">
-              ${d.url ? `<a class="btn-link" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">보러가기 ↗</a>` : ""}
+              ${linkBtns(d)}
               <button class="btn-vote" type="button" data-vote="${esc(d.id)}"
                       aria-label="투표하기" aria-pressed="false"${state.loaded ? "" : " disabled"}>
                 <svg class="heart" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.5-9A5.3 5.3 0 0 1 12 6.6 5.3 5.3 0 0 1 21.5 12c-2 4.4-9.5 9-9.5 9z"></path></svg><span class="vote-count" data-count="${esc(d.id)}">0</span>
@@ -961,8 +1005,8 @@ function makeAdder({ slot, kind, mapKey, label }) {
         </label>
         <p class="field-note">
           ${kind === "lodging"
-            ? "넣어두면 카드의 <strong>보러가기</strong>가 바로 예약 페이지로 갑니다."
-            : "넣어두면 카드의 <strong>보러가기</strong>가 이 주소로 갑니다."}
+            ? "넣어두면 카드에 <strong>예약</strong> 버튼이 생깁니다. (지도는 따로 열립니다)"
+            : "넣어두면 카드에 <strong>홈페이지</strong> 버튼이 생깁니다. (지도는 따로 열립니다)"}
         </p>
 
         ${kind === "food" ? `

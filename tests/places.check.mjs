@@ -16,7 +16,8 @@
      그래서 두 순서를 다 넣어보고 "한국 안에 떨어지는 쪽"을 고릅니다.
    ============================================================ */
 
-import { coordsFromUrl, nameFromUrl, isShortUrl , hintFor } from "../app/assets/places.js";
+import { coordsFromUrl, nameFromUrl, isShortUrl , hintFor,
+         mapSearchUrl, isMapUrl } from "../app/assets/places.js";
 
 let fails = 0;
 const ok = (cond, what) => {
@@ -133,6 +134,71 @@ console.log("── 못 찾았을 때 안내");
   ok(hintFor("https://naver.me/abcd").includes("짧은 링크"), "짧은 링크는 짧은 링크대로");
   ok(hintFor("https://example.com/x").includes("못 찾았어요"), "모르는 사이트는 일반 안내");
   ok(hintFor("아무거나").length > 0, "주소가 아니어도 터지지 않는다");
+}
+
+/* ============================================================
+   카드의 바깥 링크 — "지도에서 보기" 와 "홈페이지"
+
+   ★ 사장님 질문에서 나온 검사입니다.
+     "네이버로 검색해서 추가할 때 가게 홈페이지로 간다는 게 무슨
+      말이야? 만약에 가게 홈페이지가 없으면?"
+
+     없으면 url 이 빈 값이고, 전에는 버튼이 통째로 사라졌습니다.
+     그래서 "지도에서 보기" 는 저장된 값을 안 쓰고 이름으로
+     그때그때 만듭니다.
+   ============================================================ */
+console.log("── 카드의 바깥 링크");
+{
+  /* 기본 설정은 카카오입니다 (config.js 의 MAP_PROVIDER).
+     node 에는 location 이 없어서 ?map= 통로는 안 탑니다. */
+  const u = mapSearchUrl("초당할머니순두부", "강릉시");
+  ok(u.includes("map.kakao.com") || u.includes("map.naver.com"),
+    `지도 검색 주소를 만든다  (${u})`);
+  ok(u.includes(encodeURIComponent("초당할머니순두부")), "이름이 인코딩돼 들어간다");
+  ok(u.includes(encodeURIComponent("강릉시")) ||
+     u.includes(encodeURIComponent("초당할머니순두부 강릉시")),
+    "지역 이름도 같이 넣는다 (동명이점이 덜 섞이게)");
+
+  /* ★ 이름이 없으면 주소도 없습니다 — 빈 검색으로 보내지 않습니다 */
+  eq(mapSearchUrl("", "강릉"), "", "이름이 없으면 빈 문자열");
+  eq(mapSearchUrl("  ", ""), "", "공백만 있어도 빈 문자열");
+  eq(mapSearchUrl(null), "", "null 도 빈 문자열");
+  ok(mapSearchUrl("경포대").length > 0, "지역 없이 이름만 있어도 만든다");
+
+  /* 띄어쓰기·특수문자가 주소를 깨뜨리면 안 됩니다 */
+  const tricky = mapSearchUrl("카페 & 베이커리 #1", "강릉");
+  ok(!/[ #&]/.test(tricky.split("/").pop().split("?").pop()),
+    `띄어쓰기와 #, & 가 인코딩된다  (${tricky})`);
+}
+
+console.log("── 저장된 주소가 지도 링크인가");
+{
+  /* 지도 링크면 "홈페이지" 버튼으로 내놓지 않습니다 */
+  ok(isMapUrl("https://place.map.kakao.com/12345"), "카카오 장소 페이지");
+  ok(isMapUrl("https://map.kakao.com/?q=abc"), "카카오맵 검색");
+  ok(isMapUrl("https://map.naver.com/p/search/abc"), "네이버 지도");
+  ok(isMapUrl("https://m.place.naver.com/restaurant/123"), "네이버 플레이스");
+  ok(isMapUrl("https://maps.app.goo.gl/abc"), "구글 지도 단축");
+  ok(isMapUrl("https://www.google.com/maps/@37.7,128.8,17z"), "구글 지도 경로");
+
+  /* 홈페이지·예약 링크는 지도가 아닙니다 */
+  ok(!isMapUrl("https://www.airbnb.co.kr/rooms/123"), "에어비앤비는 지도가 아니다");
+  ok(!isMapUrl("https://booking.naver.com/booking/x"), "네이버 예약은 지도가 아니다");
+  ok(!isMapUrl("https://sundubu.example.com"), "가게 홈페이지는 지도가 아니다");
+  ok(!isMapUrl("https://www.google.com/search?q=abc"), "구글 검색은 지도가 아니다");
+  ok(!isMapUrl(""), "빈 값은 지도가 아니다");
+  ok(!isMapUrl(null), "null 도");
+  ok(!isMapUrl("그냥 글자"), "주소가 아닌 글자도");
+
+  /* ★ 호스트를 느슨하게 맞추면 안 됩니다.
+     정규식으로 "map.naver.com 이 들어 있나" 를 봤다면 아래가
+     전부 통과하고, 가짜 사이트가 "지도" 로 둔갑합니다. */
+  ok(!isMapUrl("https://map.naver.com.evil.example/x"),
+    "★ map.naver.com.evil.example 은 지도가 아니다");
+  ok(!isMapUrl("https://evil.example/?u=map.kakao.com"),
+    "★ 주소 안에 글자만 들어 있는 것도 아니다");
+  ok(!isMapUrl("https://notmap.naver.com/x"),
+    "★ notmap.naver.com 도 아니다");
 }
 
 console.log("");
