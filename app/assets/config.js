@@ -73,7 +73,7 @@ export const KAKAO_JS_KEY = "e23289f2dcaab6a5e4a84be7808dadf5";
       다만 kakao_place_id 로 걸어둔 "중복 추가 막기"는 카카오로
       넣은 장소에만 걸립니다.
    ------------------------------------------------------------ */
-export const MAP_PROVIDER = "kakao";
+export const MAP_PROVIDER = "naver";
 
 
 /* ------------------------------------------------------------

@@ -22,7 +22,7 @@
       한참 뒤에야 알게 됩니다.
    ============================================================ */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -50,6 +50,12 @@ const RESOLVE_FN = read("RESOLVE_FN");
 const MAP_PROVIDER = read("MAP_PROVIDER");
 const NAVER_KEY_ID = read("NAVER_KEY_ID") || "";
 const NAVER_SEARCH_FN = read("NAVER_SEARCH_FN") || "";
+const NAVER_ROUTE_FN = read("NAVER_ROUTE_FN") || "";
+
+/* 큐레이션 관광지 파일이 있는 지역 — 네이버에는 카테고리 검색이
+   없어서, 파일이 없는 지역은 배경 관광지가 비어 있습니다. */
+const POI_REGIONS = readdirSync(join(HERE, "..", "app", "assets", "pois"))
+  .filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, ""));
 
 console.log("── 네 줄이 제자리에 있는지");
 for (const [n, v] of [["SUPABASE_URL", URL_], ["SUPABASE_ANON_KEY", KEY],
@@ -193,9 +199,23 @@ const mapNow = MAP_PROVIDER === "naver"
   ? (NAVER_KEY_ID ? "네이버 지도" : "네이버 지도 (Client ID 없음 → 안내판)")
   : (KAKAO ? "카카오 지도" : "카카오 지도 (키 없음 → 안내판)");
 console.log(`  지도   ${mapNow}`);
+/* ★ 공급자만 보고 "쉬는 중" 이라고 적었다가 거짓말을 했습니다.
+   검색 함수를 넣어둔 상태에서도 쉰다고 찍혔습니다. 네이버 지도
+   SDK 에 검색이 없는 건 맞지만, 그래서 Edge Function 을 쓰는
+   것이고 그게 있으면 검색은 됩니다. 설정을 보고 적습니다. */
 if (MAP_PROVIDER === "naver") {
-  console.log("  검색   쉬는 중 — 네이버 지도에는 상호명 검색이 없습니다 " +
-              "(링크 붙여넣기·지도에서 찍기는 됩니다)");
+  console.log(NAVER_SEARCH_FN
+    ? `  검색   ${NAVER_SEARCH_FN} (지역 검색, 한 번에 5곳까지)`
+    : "  검색   쉬는 중 — 지역 검색 함수가 없습니다 " +
+      "(링크 붙여넣기·지도에서 찍기는 됩니다)");
+  console.log(NAVER_ROUTE_FN
+    ? `  길찾기 ${NAVER_ROUTE_FN} (자차 일정은 실제 주행시간)`
+    : "  길찾기 없음 — 일정은 거리로 센 어림입니다");
+  if (!POI_REGIONS.length || POI_REGIONS.length < 5) {
+    console.log(`  관광지 큐레이션 파일 ${POI_REGIONS.length}곳 (${POI_REGIONS.join(", ")})`);
+    console.log("         → 네이버에는 카테고리 검색이 없어서, 파일 없는 지역은");
+    console.log("            배경 관광지 핀이 비어 있습니다");
+  }
 }
 console.log(`  갤러리 ${PHOTO_FN} (연결됐는지는 열 때 확인합니다)`);
 console.log(`  로그인 ${PROVIDER}`);

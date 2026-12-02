@@ -30,6 +30,21 @@ const EMPTY = {
   SUPABASE_URL: "",
   SUPABASE_ANON_KEY: "",
   KAKAO_JS_KEY: "",
+
+  /* ★ 어느 지도를 쓸지도 못박습니다.
+     검사는 **배포 기본값과 무관**해야 합니다. 사장님이 config.js 의
+     MAP_PROVIDER 를 "naver" 로 바꾸시자 카카오를 전제로 쓴 검사
+     셋이 한꺼번에 깨졌습니다 — 진짜 고장이 아니라 설정이 바뀐
+     것인데, 그걸 구분할 수 없으면 검사를 안 믿게 됩니다.
+
+     그래서 여기서 카카오로 고정하고, 네이버를 보려는 검사는
+     직접 "naver" 를 넘깁니다 (maprace.spec.mjs 처럼).
+     ?map= 으로 바꿔 보는 검사(mapswitch.spec.mjs)는 이 값을
+     안 쓰고 주소로 가릅니다. */
+  MAP_PROVIDER: "kakao",
+  NAVER_KEY_ID: "",
+  NAVER_SEARCH_FN: "",
+  NAVER_ROUTE_FN: "",
 };
 
 /* 서버가 있는 척할 때 쓰는 가짜 주소.

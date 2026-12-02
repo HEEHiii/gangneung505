@@ -13,6 +13,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stubConfig } from "./stub-config.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BASE = process.env.BASE || "http://localhost:8080";
@@ -61,6 +62,11 @@ const DATA = {
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext();
+/* ★ 공급자를 못박습니다 — 이 묶음은 카카오 검색을 보는 곳입니다.
+   발판이 진짜 config.js 를 읽기 때문에, 사장님이 MAP_PROVIDER 를
+   "naver" 로 바꾸시자 여기가 통째로 깨졌습니다. 검사는 배포
+   기본값과 무관해야 합니다. */
+await stubConfig(ctx, { KAKAO_JS_KEY: "0".repeat(32) });
 await ctx.addInitScript({ content: STUB });
 await ctx.addInitScript({ content: `window.__stubPlaces = ${JSON.stringify(DATA)};` });
 const page = await ctx.newPage();
@@ -194,6 +200,7 @@ ok(notUrl.reason.includes("https://"), "https:// 로 시작하라고 안내");
    ============================================================ */
 console.log("── 지도 키가 없을 때");
 const ctx2 = await browser.newContext();          // 가짜 SDK 를 넣지 않습니다
+await stubConfig(ctx2, { KAKAO_JS_KEY: "" });     // 열쇠도 없는 상태
 const page2 = await ctx2.newPage();
 const errors2 = [];
 page2.on("pageerror", (e) => errors2.push(String(e)));
@@ -238,12 +245,13 @@ eq(errors.length, 0, `콘솔 오류 없음${errors.length ? " — " + errors[0] 
 {
   console.log("\n── 네이버로 이름 검색");
   const ctxN = await browser.newContext();
+  await stubConfig(ctxN, { MAP_PROVIDER: "naver", NAVER_KEY_ID: "testkeyid" });
   const pageN = await ctxN.newPage();
   const errN = [];
   pageN.on("pageerror", (e) => errN.push(String(e)));
   pageN.on("console", (m) => { if (m.type() === "error") errN.push(m.text()); });
 
-  await pageN.goto(`${BASE}/tests/fixtures/places.html?map=naver`);
+  await pageN.goto(`${BASE}/tests/fixtures/places.html`);
   await pageN.waitForFunction(() => window.__ready === true);
 
   /* ---------- 함수를 안 꽂으면 ----------
