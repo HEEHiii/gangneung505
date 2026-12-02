@@ -1,0 +1,72 @@
+{
+  "region": "gyeongju",
+  "note": "좌표는 Wikidata(CC0)와 OpenStreetMap(© OpenStreetMap contributors, ODbL)에서 받아 맞췄습니다. 어느 곳을 넣을지는 직접 골랐습니다. 현장에서 확인한 목록은 아니라 핀이 1km 안팎 어긋날 수 있습니다 — 지역 배경용이라 그 정도면 쓸 만합니다. 지역 거점(역·터미널)은 따로 표시되므로 여기 넣지 않습니다.",
+  "updated": "2026-12-02",
+  "spots": [
+    {
+      "name": "불국사",
+      "lat": 35.79,
+      "lng": 129.3322,
+      "kind": "spot",
+      "tag": "역사",
+      "dist": true
+    },
+    {
+      "name": "석굴암",
+      "lat": 35.795,
+      "lng": 129.3492,
+      "kind": "spot",
+      "tag": "역사",
+      "dist": true
+    },
+    {
+      "name": "첨성대",
+      "lat": 35.8347,
+      "lng": 129.219,
+      "kind": "spot",
+      "tag": "역사"
+    },
+    {
+      "name": "대릉원",
+      "lat": 35.838,
+      "lng": 129.2121,
+      "kind": "spot",
+      "tag": "역사"
+    },
+    {
+      "name": "동궁과 월지",
+      "lat": 35.8347,
+      "lng": 129.2264,
+      "kind": "spot",
+      "tag": "역사"
+    },
+    {
+      "name": "황리단길",
+      "lat": 35.8375,
+      "lng": 129.2097,
+      "kind": "spot",
+      "tag": "관광"
+    },
+    {
+      "name": "보문호",
+      "lat": 35.845,
+      "lng": 129.2764,
+      "kind": "spot",
+      "tag": "자연"
+    },
+    {
+      "name": "기림사",
+      "lat": 35.8364,
+      "lng": 129.403,
+      "kind": "spot",
+      "tag": "역사"
+    },
+    {
+      "name": "포석정",
+      "lat": 35.8092,
+      "lng": 129.2123,
+      "kind": "spot",
+      "tag": "역사"
+    }
+  ]
+}
